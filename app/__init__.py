@@ -2,6 +2,8 @@ from flask import Flask, jsonify
 
 from app.config import Config
 from app.db import init_db
+from app.services.login_limit import LoginLimiter
+from werkzeug.exceptions import HTTPException
 
 
 def create_app(config_class=Config):
@@ -10,6 +12,11 @@ def create_app(config_class=Config):
 
     # Inicializa o banco de dados, criando as tabelas se necessário
     init_db()
+    app.extensions["login_limiter"] = LoginLimiter(
+        app.config["LOGIN_LIMITE_IP"],
+        app.config["LOGIN_LIMITE_MATRICULA"],
+        app.config["LOGIN_JANELA_SEGUNDOS"],
+    )
 
     from app.v1.routes import bp as v1_bp
     from app.v1.auth_routes import bp as auth_bp
@@ -28,6 +35,14 @@ def create_app(config_class=Config):
 
     @app.errorhandler(500)
     def erro_interno(_erro):
+        return jsonify({"erro": "erro interno"}), 500
+
+    @app.errorhandler(Exception)
+    def erro_inesperado(erro):
+        if isinstance(erro, HTTPException):
+            return jsonify({"erro": "erro_http"}), erro.code
+        # Não registrar mensagens, traceback ou dados da requisição.
+        app.logger.error("Erro interno durante o processamento de uma requisição.")
         return jsonify({"erro": "erro interno"}), 500
 
     return app

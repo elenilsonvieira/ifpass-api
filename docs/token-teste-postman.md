@@ -1,0 +1,115 @@
+# Gerar token de teste no Postman e rodar a API local
+
+## 1. Preparar o ambiente local (Windows)
+
+Abra o terminal na raiz do projeto. Execute:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+copy .env.example .env
+```
+
+Se já existir `.env`, preserve o arquivo e acrescente somente as variáveis ausentes.
+
+## 2. Gerar um token diretamente no SUAP
+
+1. Abra o Postman e crie uma requisição **POST** para `https://suap.ifpb.edu.br/api/jwt/obtain_token/`.
+2. Em **Body > raw > JSON**, envie:
+
+```json
+{
+  "username": "{{matricula_suap}}",
+  "password": "{{senha_suap}}"
+}
+```
+
+3. Configure as variáveis com sua matrícula e senha em um ambiente local ou no Vault do Postman. Não compartilhe nem exporte valores reais. Se usar Vault, utilize a referência correspondente (`{{vault:senha_suap}}`).
+4. Clique em **Send**. O SUAP, se autenticar as credenciais, retorna os campos `access` e `refresh`. Eles são segredos; copie somente o necessário e não registre em logs, prints, commits ou documentação.
+5. O prazo esperado para `access` é cerca de 1 hora e para `refresh`, cerca de 24 horas (conforme a tarefa). A duração real é determinada pelo SUAP. Não foi verificada com credenciais reais; confira o campo `exp` do JWT localmente, sem enviar o token a sites externos.
+6. Quando necessário, obtenha novo token repetindo o login. O código do projeto prevê renovação em `/api/jwt/refresh_token/` com `{"refresh": "{{refresh_suap}}"}`; essa rota não foi validada ao vivo neste trabalho.
+
+## 3. Configurar a API e iniciar
+
+No `.env`, mantenha `FLASK_DEBUG=0`. Configure `SUAP_TOKEN` com o access de uma conta autorizada para consultas da catraca (o token de teste não precisa ser o mesmo da conta de login do app). Nunca versionar o `.env`.
+
+```dotenv
+SUAP_BASE_URL=https://suap.ifpb.edu.br/api
+SUAP_MODO=real
+FLASK_DEBUG=0
+CATRACAS_CADASTRADAS=CATRACA-01
+SUAP_TOKEN=<access obtido no SUAP>
+LOGIN_LIMITE_IP=20
+LOGIN_LIMITE_MATRICULA=5
+LOGIN_JANELA_SEGUNDOS=900
+```
+
+```powershell
+python run.py
+```
+
+Acesse `GET http://127.0.0.1:5000/v1/status` no Postman. Resultado esperado: `200` com `{"status":"ok"}`.
+
+## 4. Testar o login local
+
+Crie uma requisição **POST** `http://127.0.0.1:5000/v1/auth/login`, em **Body > raw > JSON**:
+
+```json
+{
+  "matricula": "{{matricula_suap}}",
+  "senha": "{{senha_suap}}"
+}
+```
+
+O login faz autenticação real no SUAP, inclusive com a configuração `SUAP_MODO=simulado` (o código atual não simula essa rota). Em caso de sucesso, o retorno da IFPASS contém apenas os dados do usuário, por exemplo:
+
+```json
+{
+  "usuario": {
+    "matricula": "202400000001",
+    "nome": "Pessoa Exemplo",
+    "tipo": "aluno"
+  }
+}
+```
+
+O access e o refresh são usados/descartados internamente, sem aparecer na resposta da IFPASS. Não confundir a resposta da IFPASS com a resposta da autenticação diretamente no SUAP.
+
+## 5. Testar o bloqueio sem sobrecarregar o SUAP
+
+Prefira os testes automatizados com SUAP simulado por mocks:
+
+```powershell
+python -m pytest tests/test_auth.py tests/test_login_limit.py -q
+```
+
+Para uma demonstração no Postman sem chamar o SUAP, envie uma matrícula de formato válido e senha vazia: as primeiras 5 requisições para essa matrícula retornam 400; a sexta retorna 429 (supondo contadores vazios). Todas as requisições admitidas contam, inclusive sucessos e entradas inválidas. Envie as requisições em JSON; o cabeçalho `Retry-After` informa quantos segundos aguardar.
+
+```json
+{
+  "erro": "limite_tentativas",
+  "mensagem": "Muitas tentativas de login. Tente novamente mais tarde."
+}
+```
+
+Os limites são independentes: 5 por matrícula válida e 20 por IP, durante uma janela de 900 segundos iniciada na primeira tentativa admitida. Os valores podem ser alterados no `.env`; reinicie a API após editar. O contador não é zerado após sucesso e requisições já bloqueadas não consomem novas tentativas. O SQLite conserva contadores até expirar, inclusive após reiniciar a aplicação.
+
+## 6. Testar a catraca local
+
+Envie **POST** `http://127.0.0.1:5000/v1/acessos/validar`:
+
+```json
+{
+  "matricula": "{{matricula_suap}}",
+  "catraca_id": "CATRACA-01"
+}
+```
+
+A API usa `SUAP_TOKEN` no servidor; não envie senha nem token na requisição da catraca. O retorno esperado de uma consulta bem-sucedida é `{"autorizado": true}` ou `{"autorizado": false}`, conforme o vínculo. Em caso de token de serviço ausente/expirado, retorna 503; gere um novo access e atualize `.env`, reiniciando a API.
+
+## Observações de implantação
+
+- O IP é `request.remote_addr`, sem confiar em `X-Forwarded-For` fornecido pelo cliente. Em ambiente com proxy reverso, configure a resolução de IP somente após verificar a quantidade de proxies confiáveis; do contrário, clientes podem compartilhar o mesmo IP de origem.
+- SQLite compartilha os contadores entre processos usando o mesmo arquivo. Para várias instâncias/containers com discos separados, migre o limitador para armazenamento compartilhado, como Redis.
+- Nunca envie segredos por URL/query string. Use HTTPS fora de localhost e mantenha logs de proxy/APM sem corpo ou cabeçalhos de autenticação. Não habilite depuração HTTP.

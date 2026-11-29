@@ -20,7 +20,7 @@ class SuapErro(Exception):
     def __init__(self, codigo, mensagem, detalhes=None, status_suap=None):
         self.codigo = codigo
         self.mensagem = mensagem
-        self.detalhes = detalhes
+        self.detalhes = None
         self.status_suap = status_suap
         super().__init__(mensagem)
 
@@ -82,21 +82,8 @@ def verificar_resposta(req):
 
         return dados
 
+    # O texto do SUAP pode ecoar credenciais; nunca o propague.
     detalhes = None
-
-    if isinstance(dados, dict):
-        campos_permitidos = ("detail", "non_field_errors", "message")
-
-        detalhes = {
-            chave: valor
-            for chave, valor in dados.items()
-            if chave in campos_permitidos
-            and isinstance(valor, str)
-            and len(valor) <= 300
-        }
-
-        if not detalhes:
-            detalhes = None
 
     if status in (400, 401, 403):
         raise SuapErro(

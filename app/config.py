@@ -19,3 +19,7 @@ class Config:
     DEBUG = os.getenv("FLASK_DEBUG", "0") == "1"
     CATRACAS_CADASTRADAS = _carregar_catracas()
     SUAP_TOKEN = os.getenv("SUAP_TOKEN", "").strip()
+
+    LOGIN_LIMITE_IP = int(os.getenv("LOGIN_LIMITE_IP", "20"))
+    LOGIN_LIMITE_MATRICULA = int(os.getenv("LOGIN_LIMITE_MATRICULA", "5"))
+    LOGIN_JANELA_SEGUNDOS = int(os.getenv("LOGIN_JANELA_SEGUNDOS", "900"))

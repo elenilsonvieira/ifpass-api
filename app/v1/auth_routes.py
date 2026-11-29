@@ -7,13 +7,33 @@ from app.services import auth, suap
 bp = Blueprint("auth", __name__)
 
 
+@bp.after_request
+def impedir_cache(resposta):
+    resposta.headers["Cache-Control"] = "no-store"
+    return resposta
+
+
 @bp.post("/login")
 def login():
     corpo = request.get_json(silent=True)
+    matricula = corpo.get("matricula") if isinstance(corpo, dict) else None
+    # Usa o endereço da conexão, não cabeçalhos enviados pelo cliente.
+    espera = current_app.extensions["login_limiter"].consumir(
+        request.remote_addr,
+        matricula if auth.validar_matricula(matricula) else None,
+    )
+    if espera:
+        resposta = jsonify({
+            "erro": "limite_tentativas",
+            "mensagem": "Muitas tentativas de login. Tente novamente mais tarde.",
+            "segundos_restantes": espera
+        })
+        resposta.headers["Retry-After"] = str(espera)
+        return resposta, 429
+
     if not isinstance(corpo, dict):
         return jsonify({"erro": "corpo_invalido", "mensagem": "Envie um objeto JSON."}), 400
 
-    matricula = corpo.get("matricula")
     senha = corpo.get("senha")
 
     if not auth.validar_credenciais(matricula, senha):
