@@ -104,7 +104,7 @@ def _decidir_acesso():
             return corpo, 403
 
         if erro.status_suap == 429:
-            return corpo, 503
+            return corpo, 429
 
         if erro.status_suap is not None and erro.status_suap >= 500:
             return corpo, 503

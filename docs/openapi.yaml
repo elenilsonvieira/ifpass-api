@@ -1,25 +1,30 @@
 openapi: 3.0.3
 info:
   title: IFPASS API
-  version: 1.0.0
-  description: Login SUAP e validação de acesso por matrícula e catraca cadastrada.
+  version: 1.1.0
+  description: >-
+    API de autenticação SUAP e validação de acesso à catraca. O login usa
+    credenciais pessoais; a catraca não envia senha e não restringe campus.
 servers:
   - url: http://localhost:5000
+    description: Desenvolvimento local
 paths:
   /v1/status:
     get:
-      summary: Verificar status da API
+      summary: Verificar disponibilidade da API
       responses:
         '200':
           description: API disponível
           content:
             application/json:
               example: {status: ok}
-
   /v1/auth/login:
     post:
-      summary: Autenticar aluno ou servidor no SUAP
-      description: Limites independentes por IP e matrícula. Retorna somente o perfil, sem tokens ou senha.
+      summary: Autenticar aluno ou servidor
+      description: >-
+        Recebe matrícula e senha pessoal, autentica no SUAP e retorna somente
+        os dados básicos do usuário. Access e refresh tokens do SUAP são usados
+        internamente e nunca são enviados ao aplicativo.
       requestBody:
         required: true
         content:
@@ -31,44 +36,62 @@ paths:
                 matricula:
                   type: string
                   pattern: '^(?:[0-9]{7}|[0-9]{12})$'
+                  example: '202400000001'
                 senha:
                   type: string
                   format: password
+                  example: senha-do-usuario
+            example: {matricula: '202400000001', senha: senha-do-usuario}
       responses:
         '200':
-          description: Login bem-sucedido
+          description: Login realizado
           content:
             application/json:
               example:
-                usuario: {matricula: '202400000001', nome: Pessoa Exemplo, tipo: aluno}
+                usuario: {matricula: '202400000001', nome: Nome do Aluno, tipo: aluno}
         '400':
-          description: Corpo ou credenciais com formato inválido
-        '401':
-          description: Credenciais recusadas
-        '403':
-          description: Consulta negada pelo SUAP
-        '404':
-          description: Usuário não encontrado
-        '429':
-          description: Limite de tentativas excedido (5 por matrícula ou 20 por IP em 900 segundos, por padrão)
-          headers:
-            Retry-After:
-              description: Segundos até uma nova tentativa ser permitida
-              schema: {type: integer, minimum: 1}
+          description: Corpo ou credenciais em formato inválido
           content:
             application/json:
-              example: {erro: limite_tentativas, mensagem: 'Muitas tentativas de login. Tente novamente mais tarde.'}
-        '500':
-          description: Erro interno sem detalhes sensíveis
+              example: {erro: credenciais_invalidas, mensagem: Informe matrícula e senha válidas.}
+        '401':
+          description: Matrícula ou senha recusada pelo SUAP
+          content:
+            application/json:
+              example: {erro: credenciais_invalidas, mensagem: Matrícula ou senha inválida.}
+        '403':
+          description: SUAP negou a consulta do perfil
+        '404':
+          description: Usuário não encontrado após autenticação
+        '429':
+          description: Limite local de tentativas ou limite de requisições do SUAP
+          headers:
+            Retry-After:
+              description: Segundos até poder tentar novamente (presente no limite local)
+              schema:
+                type: integer
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              examples:
+                limite_local:
+                  value: {erro: limite_tentativas, mensagem: Muitas tentativas de login. Tente novamente mais tarde.}
+                limite_suap:
+                  value: {erro: limite_requisicoes, mensagem: Aguarde antes de tentar novamente.}
         '502':
-          description: Falha do SUAP
+          description: Resposta inesperada do SUAP
         '503':
-          description: SUAP indisponível
-
+          description: SUAP indisponível ou timeout
   /v1/acessos/validar:
     post:
-      summary: Validar acesso de aluno ou servidor
-      description: Consulta a matrícula com token de serviço e verifica situação e catraca.
+      summary: Validar acesso na catraca sem senha
+      description: >-
+        Recebe somente matrícula e identificador da catraca. Usa o token de
+        serviço da API para consultar aluno (12 dígitos) ou servidor (7 dígitos).
+        Não exige senha e não aplica restrição ao Campus Guarabira.
       requestBody:
         required: true
         content:
@@ -84,43 +107,44 @@ paths:
                 catraca_id:
                   type: string
                   example: CATRACA-01
-            example:
-              matricula: '202400000001'
-              catraca_id: CATRACA-01
+            example: {matricula: '202400000001', catraca_id: CATRACA-01}
       responses:
         '200':
-          description: Consulta concluída, acesso permitido ou negado
+          description: Consulta concluída; autorizado indica a situação do vínculo
           content:
             application/json:
               schema:
                 type: object
+                required: [autorizado]
                 properties:
                   autorizado: {type: boolean}
               examples:
                 permitido: {value: {autorizado: true}}
                 negado: {value: {autorizado: false}}
         '400':
-          description: Matrícula inválida ou catraca ausente
+          description: JSON, matrícula ou identificador da catraca inválido/ausente
           content:
             application/json:
-              example: {erro: matricula_invalida, mensagem: 'A matrícula deve conter 12 dígitos (aluno) ou 7 dígitos (servidor).'}
-        '401':
-          description: Credenciais ou token recusados pelo SUAP
-          content:
-            application/json:
-              example: {erro: autenticacao_recusada, mensagem: 'O SUAP recusou as credenciais ou o token.', origem: SUAP, status_suap: 401, detalhes: null}
+              example: {erro: matricula_invalida, mensagem: A matrícula deve conter 12 dígitos (aluno) ou 7 dígitos (servidor).}
         '403':
           description: Catraca não cadastrada ou operação proibida pelo SUAP
           content:
             application/json:
-              example: {erro: catraca_nao_cadastrada, mensagem: 'A catraca informada não está cadastrada.'}
+              example: {erro: catraca_nao_cadastrada, mensagem: A catraca informada não está cadastrada.}
+        '429':
+          description: SUAP limitou a quantidade de requisições
+          content:
+            application/json:
+              example: {erro: limite_requisicoes, mensagem: O SUAP recebeu muitas requisições. Tente novamente mais tarde.}
         '502':
-          description: Resposta inesperada do SUAP (incluindo recurso não encontrado)
+          description: Resposta inesperada do SUAP
           content:
             application/json:
-              example: {erro: resposta_invalida, mensagem: 'O SUAP retornou um formato de consulta inválido.', origem: SUAP, status_suap: 200, detalhes: null}
+              example: {erro: resposta_invalida, mensagem: O SUAP retornou um formato de consulta inválido.}
         '503':
-          description: SUAP indisponível, timeout ou limite de requisições
+          description: >-
+            SUAP indisponível, timeout ou token de serviço expirado sem refresh
+            válido. O cliente não deve interpretar este status como acesso negado.
           content:
             application/json:
-              example: {erro: timeout, mensagem: 'O SUAP demorou demais para responder.', origem: SUAP, status_suap: null, detalhes: null}
+              example: {erro: token_servico_expirado, mensagem: O access token expirou e não foi possível renová-lo.}

@@ -47,19 +47,40 @@ _gerenciadores_token = {}
 def obter_token_servico(config) -> str:
     """Obtém o token de serviço configurado e valida sua expiração."""
     chave = id(config)
-    gerenciador = _gerenciadores_token.get(chave)
+    entrada = _gerenciadores_token.get(chave)
+    gerenciador = entrada[1] if entrada and entrada[0] is config else None
 
     if gerenciador is None:
         gerenciador = SuapTokenManager(config)
-        _gerenciadores_token[chave] = gerenciador
+        _gerenciadores_token[chave] = (config, gerenciador)
 
     try:
         return gerenciador.obter_token_servico()
     except TokenServicoExpirado as erro:
         raise SuapErro(
-            "token_servico_expirado",
-            str(erro),
-            status_suap=503
+            "token_servico_expirado", str(erro), status_suap=503
+        ) from erro
+    except requests.exceptions.HTTPError as erro:
+        status = erro.response.status_code if erro.response is not None else None
+        if status == 429:
+            raise SuapErro(
+                "limite_requisicoes",
+                "O SUAP recebeu muitas requisições. Tente novamente mais tarde.",
+                status_suap=429,
+            ) from erro
+        if status in (400, 401):
+            raise SuapErro(
+                "token_servico_expirado",
+                "O SUAP recusou o refresh token; configure uma credencial de serviço válida.",
+                status_suap=503,
+            ) from erro
+        raise SuapErro(
+            "suap_indisponivel", "Não foi possível renovar o token de serviço.",
+            status_suap=status,
+        ) from erro
+    except requests.exceptions.RequestException as erro:
+        raise SuapErro(
+            "erro_conexao", "Não foi possível renovar o token de serviço."
         ) from erro
 
 def verificar_resposta(req):
@@ -67,69 +88,61 @@ def verificar_resposta(req):
 
     status = req.status_code
 
-    try:
-        dados = req.json()
-    except ValueError:
-        dados = None
-
     if 200 <= status < 300:
+        try:
+            dados = req.json()
+        except ValueError:
+            dados = None
+
         if dados is None:
             raise SuapErro(
                 "resposta_invalida",
                 "O SUAP retornou uma resposta que não é um JSON válido.",
-                status_suap=status
+                status_suap=status,
             )
-
         return dados
 
-    # O texto do SUAP pode ecoar credenciais; nunca o propague.
-    detalhes = None
-
-    if status in (400, 401, 403):
+    # Não ler nem copiar detail/message/non_field_errors de respostas de erro.
+    if status in (400, 401):
         raise SuapErro(
-            "autenticacao_recusada" if status in (400, 401) else "acesso_negado",
-            (
-                "O SUAP recusou as credenciais ou o token."
-                if status in (400, 401)
-                else "O SUAP não permitiu a operação solicitada."
-            ),
-            detalhes,
-            status
+            "autenticacao_recusada",
+            "O SUAP recusou as credenciais ou o token.",
+            status_suap=status,
+        )
+
+    if status == 403:
+        raise SuapErro(
+            "acesso_negado",
+            "O SUAP não permitiu a operação solicitada.",
+            status_suap=status,
         )
 
     if status == 404:
         raise SuapErro(
             "recurso_nao_encontrado",
             "O endpoint solicitado não foi encontrado no SUAP.",
-            detalhes,
-            status
+            status_suap=status,
         )
 
     if status == 429:
         raise SuapErro(
             "limite_requisicoes",
             "O SUAP recebeu muitas requisições. Tente novamente mais tarde.",
-            detalhes,
-            status
+            status_suap=status,
         )
 
     if status >= 500:
         raise SuapErro(
             "suap_indisponivel",
             "O SUAP apresentou um erro interno ou está indisponível.",
-            detalhes,
-            status
+            status_suap=status,
         )
 
     raise SuapErro(
         "erro_suap",
         "O SUAP retornou um erro inesperado.",
-        detalhes,
-        status
+        status_suap=status,
     )
-
-
-
 
 
 def autenticar(matricula: str, senha: str, config) -> dict:

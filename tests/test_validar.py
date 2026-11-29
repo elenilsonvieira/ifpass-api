@@ -210,7 +210,7 @@ ERROS_SUAP = [
     ("autenticacao_recusada", 400, 401),
     ("autenticacao_recusada", 401, 401),
     ("acesso_negado", 403, 403),
-    ("limite_requisicoes", 429, 503),
+    ("limite_requisicoes", 429, 429),
     ("suap_indisponivel", 500, 503),
     ("suap_indisponivel", 503, 503),
     ("timeout", None, 503),
