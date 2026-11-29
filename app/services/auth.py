@@ -10,17 +10,18 @@ from app.services import suap
 TAMANHOS_MATRICULA = {7, 12}
 
 
+def validar_matricula(matricula):
+    return (
+        isinstance(matricula, str)
+        and len(matricula) in TAMANHOS_MATRICULA
+        and matricula.isascii()
+        and matricula.isdigit()
+    )
+
+
 def validar_credenciais(matricula, senha):
     """Valida o formato dos dados sem registrar ou armazenar as credenciais."""
-    if (
-        not isinstance(matricula, str)
-        or len(matricula) not in TAMANHOS_MATRICULA
-        or not matricula.isascii()
-        or not matricula.isdigit()
-    ):
-        return False
-
-    return isinstance(senha, str) and bool(senha.strip())
+    return validar_matricula(matricula) and isinstance(senha, str) and bool(senha.strip())
 
 
 def realizar_login(matricula, senha, config):
@@ -40,7 +41,6 @@ def realizar_login(matricula, senha, config):
 
     # Lista explícita de campos: evita expor dados adicionais do SUAP.
     return {
-        "token": access_token,
         "usuario": {
             "matricula": str(dados.get("matricula", matricula)).strip(),
             "nome": str(dados.get("nome") or "").strip(),

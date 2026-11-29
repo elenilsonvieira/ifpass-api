@@ -1,8 +1,8 @@
 # ifpass-api
 
 API do projeto **Catraca IFPB** (IFPB Guarabira), feita em Python com Flask.
-Recebe a matrícula, a senha e a catraca de origem vindas do app mobile,
-autentica no SUAP e responde `{"autorizado": true/false}`.
+Autentica alunos e servidores no SUAP pelo login e valida acessos de catracas
+com token de serviço, respondendo `{"autorizado": true/false}` na rota de acesso.
 
 ## Como rodar (Windows)
 
@@ -44,25 +44,39 @@ pytest
 | Método | Rota         | Descrição                          |
 |--------|--------------|------------------------------------|
 | GET    | `/v1/status` | Verifica se a API está no ar (`{"status": "ok"}`) |
+| POST   | `/v1/auth/login` | Autentica no SUAP e retorna dados do usuário, sem tokens |
 | POST   | `/v1/acessos/validar` | Valida o acesso de uma matrícula (`{"autorizado": true/false}`) |
+
+### POST /v1/auth/login
+
+Recebe `matricula` (7 ou 12 dígitos) e `senha` em JSON. Retorna `200` com
+`usuario` (`matricula`, `nome`, `tipo`), sem senha, access ou refresh. **Mudança de contrato:**
+clientes que antes liam `token` precisam ser adaptados; o login não cria uma sessão autenticada.
+
+Limites padrão: 5 tentativas por matrícula e 20 por IP, em 15 minutos. Ao exceder qualquer
+limite, retorna `429` com `erro: limite_tentativas` e cabeçalho `Retry-After` em segundos.
+Ajuste `LOGIN_LIMITE_MATRICULA`, `LOGIN_LIMITE_IP` e `LOGIN_JANELA_SEGUNDOS` no `.env`.
+Contadores SQLite são independentes, persistidos e atualizados atomicamente.
+
+Veja [geração de token de teste no Postman e execução local](docs/token-teste-postman.md).
 
 ### POST /v1/acessos/validar
 
-Corpo JSON com `matricula` (12 dígitos), `senha` (do SUAP) e `catraca_id`
-(precisa estar em `CATRACAS_CADASTRADAS`). A API autentica no SUAP e confirma
-se o aluno está matriculado no campus Guarabira.
+Corpo JSON com `matricula` (12 dígitos para aluno ou 7 para servidor) e `catraca_id`
+(precisa estar em `CATRACAS_CADASTRADAS`). A API consulta o SUAP com o token de serviço
+`SUAP_TOKEN` e verifica a situação do aluno ou servidor.
 
 ```bash
 curl -X POST http://127.0.0.1:5000/v1/acessos/validar \
   -H "Content-Type: application/json" \
-  -d '{"matricula": "<matricula>", "senha": "<senha>", "catraca_id": "CATRACA-01"}'
+  -d '{"matricula": "<matricula>", "catraca_id": "CATRACA-01"}'
 ```
 
 | Código | Resposta | Quando |
 |--------|----------|--------|
 | 200 | `{"autorizado": true/false}` | Consulta concluída |
-| 400 | `matricula_invalida`, `senha_ausente` ou `catraca_ausente` | Corpo inválido (verificado nesta ordem) |
-| 401 | `autenticacao_recusada` | O SUAP recusou a matrícula/senha |
+| 400 | `matricula_invalida` ou `catraca_ausente` | Corpo inválido (verificado nesta ordem) |
+| 401 | `autenticacao_recusada` | O SUAP recusou o token |
 | 403 | `catraca_nao_cadastrada` / `acesso_negado` | Catraca fora da lista, ou o SUAP negou a operação |
 | 502 | `resposta_invalida`, `recurso_nao_encontrado` etc. | Resposta inesperada do SUAP |
 | 503 | `timeout`, `erro_conexao`, `suap_indisponivel`, `limite_requisicoes` | SUAP fora do ar ou lento (nunca devolve `autorizado: false` nesse caso) |
@@ -85,7 +99,7 @@ python -c "import sqlite3; [print(l) for l in sqlite3.connect('ifpass.db').execu
 ## Publicação (demonstração)
 
 A API está preparada para o [Render](https://render.com) (plano gratuito) pelo
-arquivo `render.yaml`. A API recebe a **senha do aluno**: use sempre HTTPS (o
+arquivo `render.yaml`. A rota de login recebe a **senha do usuário**: use sempre HTTPS (o
 Render já fornece).
 
 ### Passo a passo (manual)
@@ -122,13 +136,13 @@ curl <URL>/v1/status
 
 curl -X POST <URL>/v1/acessos/validar \
   -H "Content-Type: application/json" \
-  -d '{"matricula": "<matricula>", "senha": "<senha>", "catraca_id": "CATRACA-01"}'
+  -d '{"matricula": "<matricula>", "catraca_id": "CATRACA-01"}'
 ```
 
 Não cole credenciais reais em comandos que ficam no histórico do terminal nem
 na tela durante a gravação do vídeo.
 
-O app mobile deve apontar para a URL publicada e enviar `matricula`, `senha` e
+O app mobile deve apontar para a URL publicada e enviar `matricula` e
 `catraca_id` no corpo de `POST /v1/acessos/validar`.
 
 ### Limitações do plano gratuito

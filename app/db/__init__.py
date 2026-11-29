@@ -35,5 +35,14 @@ def init_db():
     if "catraca_id" not in colunas:
         cursor.execute("ALTER TABLE historico_acessos ADD COLUMN catraca_id TEXT")
 
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS limites_login (
+            chave TEXT PRIMARY KEY,
+            tentativas INTEGER NOT NULL,
+            expira_em REAL NOT NULL
+        )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_limites_login_expira ON limites_login(expira_em)")
+
     conn.commit()
     conn.close()

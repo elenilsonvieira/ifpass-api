@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: IFPASS API
   version: 1.0.0
-  description: Validação de acesso por matrícula, senha SUAP e catraca cadastrada.
+  description: Login SUAP e validação de acesso por matrícula e catraca cadastrada.
 servers:
   - url: http://localhost:5000
 paths:
@@ -16,32 +16,76 @@ paths:
             application/json:
               example: {status: ok}
 
-  /v1/acessos/validar:
+  /v1/auth/login:
     post:
-      summary: Validar acesso de aluno
-      description: Autentica no SUAP, consulta a matrícula e verifica situação, campus e catraca.
+      summary: Autenticar aluno ou servidor no SUAP
+      description: Limites independentes por IP e matrícula. Retorna somente o perfil, sem tokens ou senha.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [matricula, senha, catraca_id]
+              required: [matricula, senha]
               properties:
                 matricula:
                   type: string
-                  pattern: '^[0-9]{12}$'
-                  example: '202400000001'
+                  pattern: '^(?:[0-9]{7}|[0-9]{12})$'
                 senha:
                   type: string
                   format: password
-                  example: 'SUA_SENHA'
+      responses:
+        '200':
+          description: Login bem-sucedido
+          content:
+            application/json:
+              example:
+                usuario: {matricula: '202400000001', nome: Pessoa Exemplo, tipo: aluno}
+        '400':
+          description: Corpo ou credenciais com formato inválido
+        '401':
+          description: Credenciais recusadas
+        '403':
+          description: Consulta negada pelo SUAP
+        '404':
+          description: Usuário não encontrado
+        '429':
+          description: Limite de tentativas excedido (5 por matrícula ou 20 por IP em 900 segundos, por padrão)
+          headers:
+            Retry-After:
+              description: Segundos até uma nova tentativa ser permitida
+              schema: {type: integer, minimum: 1}
+          content:
+            application/json:
+              example: {erro: limite_tentativas, mensagem: 'Muitas tentativas de login. Tente novamente mais tarde.'}
+        '500':
+          description: Erro interno sem detalhes sensíveis
+        '502':
+          description: Falha do SUAP
+        '503':
+          description: SUAP indisponível
+
+  /v1/acessos/validar:
+    post:
+      summary: Validar acesso de aluno ou servidor
+      description: Consulta a matrícula com token de serviço e verifica situação e catraca.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [matricula, catraca_id]
+              properties:
+                matricula:
+                  type: string
+                  pattern: '^(?:[0-9]{7}|[0-9]{12})$'
+                  example: '202400000001'
                 catraca_id:
                   type: string
                   example: CATRACA-01
             example:
               matricula: '202400000001'
-              senha: SUA_SENHA
               catraca_id: CATRACA-01
       responses:
         '200':
@@ -56,10 +100,10 @@ paths:
                 permitido: {value: {autorizado: true}}
                 negado: {value: {autorizado: false}}
         '400':
-          description: Matrícula inválida, senha ausente ou catraca ausente
+          description: Matrícula inválida ou catraca ausente
           content:
             application/json:
-              example: {erro: matricula_invalida, mensagem: 'A matrícula deve conter exatamente 12 dígitos.'}
+              example: {erro: matricula_invalida, mensagem: 'A matrícula deve conter 12 dígitos (aluno) ou 7 dígitos (servidor).'}
         '401':
           description: Credenciais ou token recusados pelo SUAP
           content:

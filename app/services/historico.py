@@ -22,6 +22,6 @@ def registrar_tentativa_acesso(
         conn.commit()
         conn.close()
         return True
-    except Exception as e:
-        print(f"Erro ao salvar log: {e}")
+    except Exception:
+        print("Erro ao salvar histórico de acesso.")
         return False

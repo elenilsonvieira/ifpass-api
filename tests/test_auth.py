@@ -14,7 +14,7 @@ REFRESH = "refresh-token-ficticio"
 
 
 @pytest.mark.parametrize("matricula", [ALUNO, SERVIDOR])
-def test_login_devolve_token_e_dados_minimos(client, monkeypatch, matricula):
+def test_login_devolve_apenas_dados_minimos(client, monkeypatch, matricula):
     tipo = "aluno" if len(matricula) == 12 else "servidor"
     dados_usuario = {"matricula": matricula, "nome": "Pessoa Teste"}
     chamadas = []
@@ -35,10 +35,10 @@ def test_login_devolve_token_e_dados_minimos(client, monkeypatch, matricula):
 
     assert resposta.status_code == 200
     assert resposta.get_json() == {
-        "token": TOKEN,
         "usuario": {"matricula": matricula, "nome": "Pessoa Teste", "tipo": tipo},
     }
-    assert REFRESH not in resposta.get_data(as_text=True)
+    assert all(segredo not in resposta.get_data(as_text=True) for segredo in (TOKEN, REFRESH, SENHA))
+    assert resposta.headers["Cache-Control"] == "no-store"
     assert chamadas == [(matricula, SENHA), (matricula, TOKEN)]
 
 
@@ -140,5 +140,5 @@ def test_login_nao_grava_historico(client, monkeypatch):
 
 def test_realizar_login_nao_retem_senha_ou_refresh():
     assert auth.validar_credenciais(ALUNO, SENHA)
-    # O serviço devolve somente access e campos públicos; refresh é descartado.
+    # O serviço utiliza o access internamente e devolve apenas os campos públicos.
     assert auth.TAMANHOS_MATRICULA == {7, 12}
