@@ -15,3 +15,11 @@ services:
         value: "10"
       - key: CATRACAS_CADASTRADAS
         value: CATRACA-01
+      - key: SUAP_TOKEN
+        sync: false
+      - key: SUAP_REFRESH_TOKEN
+        sync: false
+      - key: SUAP_REFRESH_URL
+        sync: false
+      - key: SUAP_TOKEN_MARGEM_SEGUNDOS
+        value: "30"

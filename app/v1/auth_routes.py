@@ -1,5 +1,7 @@
 """Rotas de autenticação do aplicativo."""
 
+import math
+
 from flask import Blueprint, current_app, jsonify, request
 
 from app.services import auth, suap
@@ -7,34 +9,57 @@ from app.services import auth, suap
 bp = Blueprint("auth", __name__)
 
 
-@bp.after_request
-def impedir_cache(resposta):
+def _matricula_para_limite(valor):
+    """Retorna apenas matrículas em formato plausível para a chave do contador."""
+    if (
+        isinstance(valor, str)
+        and len(valor) in auth.TAMANHOS_MATRICULA
+        and valor.isascii()
+        and valor.isdigit()
+    ):
+        return valor
+    return None
+
+
+def _verificar_limite(ip, matricula=None):
+    limiter = current_app.extensions["login_limiter"]
+    espera = limiter.consumir(ip, matricula)
+    if espera <= 0:
+        return None
+
+    resposta = jsonify({
+        "erro": "limite_tentativas",
+        "mensagem": "Muitas tentativas de login. Tente novamente mais tarde.",
+    })
+    resposta.status_code = 429
+    resposta.headers["Retry-After"] = str(max(1, math.ceil(espera)))
     resposta.headers["Cache-Control"] = "no-store"
     return resposta
 
 
 @bp.post("/login")
 def login():
+    ip = request.remote_addr or "desconhecido"
     corpo = request.get_json(silent=True)
-    matricula = corpo.get("matricula") if isinstance(corpo, dict) else None
-    # Usa o endereço da conexão, não cabeçalhos enviados pelo cliente.
-    espera = current_app.extensions["login_limiter"].consumir(
-        request.remote_addr,
-        matricula if auth.validar_matricula(matricula) else None,
-    )
-    if espera:
-        resposta = jsonify({
-            "erro": "limite_tentativas",
-            "mensagem": "Muitas tentativas de login. Tente novamente mais tarde.",
-            "segundos_restantes": espera
-        })
-        resposta.headers["Retry-After"] = str(espera)
-        return resposta, 429
 
+    # Mesmo uma requisição com corpo inválido consome o limite do IP.
     if not isinstance(corpo, dict):
-        return jsonify({"erro": "corpo_invalido", "mensagem": "Envie um objeto JSON."}), 400
+        bloqueio = _verificar_limite(ip)
+        if bloqueio is not None:
+            return bloqueio
+        return jsonify({
+            "erro": "corpo_invalido",
+            "mensagem": "Envie um objeto JSON.",
+        }), 400
 
+    matricula = corpo.get("matricula")
     senha = corpo.get("senha")
+
+    # Registra a tentativa antes da validação/autenticação. Falhas e
+    # logins contam igualmente, sem chamar o SUAP após bloqueio.
+    bloqueio = _verificar_limite(ip, _matricula_para_limite(matricula))
+    if bloqueio is not None:
+        return bloqueio
 
     if not auth.validar_credenciais(matricula, senha):
         return jsonify({
@@ -59,7 +84,13 @@ def login():
                 "mensagem": "O SUAP não permitiu consultar os dados deste usuário."
             }), 403
 
-        if erro.codigo in ("timeout", "erro_conexao", "suap_indisponivel", "limite_requisicoes") or (
+        if erro.status_suap == 429 or erro.codigo == "limite_requisicoes":
+            return jsonify({
+                "erro": "limite_requisicoes",
+                "mensagem": "O SUAP recebeu muitas requisições. Tente novamente mais tarde.",
+            }), 429
+
+        if erro.codigo in ("timeout", "erro_conexao", "suap_indisponivel") or (
             erro.status_suap is not None and erro.status_suap >= 500
         ):
             return jsonify({
@@ -71,6 +102,13 @@ def login():
             "erro": "falha_suap",
             "mensagem": "Não foi possível concluir a autenticação no SUAP."
         }), 502
+    except Exception:
+        # Não registrar nem propagar a mensagem da exceção: pode conter
+        # matrícula, senha, access token ou refresh token.
+        return jsonify({
+            "erro": "erro_interno",
+            "mensagem": "Não foi possível concluir o login. Tente novamente mais tarde.",
+        }), 500
 
     if resultado is None:
         return jsonify({

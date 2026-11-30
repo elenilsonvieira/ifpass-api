@@ -1,155 +1,112 @@
 # ifpass-api
 
-API do projeto **Catraca IFPB** (IFPB Guarabira), feita em Python com Flask.
-Autentica alunos e servidores no SUAP pelo login e valida acessos de catracas
-com token de serviço, respondendo `{"autorizado": true/false}` na rota de acesso.
+API Flask do projeto **Catraca IFPB**. O login de pessoas usa matrícula e senha do SUAP; a validação da catraca usa somente a matrícula e o identificador da catraca, autenticando a consulta com um token de serviço mantido em memória.
 
-## Como rodar (Windows)
+## Executar localmente
 
 Requer Python 3.10+.
 
-```powershell
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-copy .env.example .env
-python run.py
-```
-
-## Como rodar (Linux)
-
-Requer Python 3.10+ (em Debian/Ubuntu, instale também o `python3-venv`).
-
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
+python -m venv .venv
+# Windows: .venv\\Scripts\\activate
+# Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env
+cp .env.example .env  # no Windows: copy .env.example .env
 python run.py
 ```
 
-O servidor sobe em http://127.0.0.1:5000. Edite o `.env` para ajustar a
-configuração (nunca coloque matrícula, senha ou token em arquivos versionados).
-
-## Testes
-
-Com o ambiente virtual ativado (Windows ou Linux):
+Configure `.env` com `SUAP_TOKEN` e `SUAP_REFRESH_TOKEN` fornecidos para a integração. Nunca versione valores reais desses segredos. Para testes:
 
 ```bash
 pytest
 ```
 
-## Rotas
+## Endpoints
 
-| Método | Rota         | Descrição                          |
-|--------|--------------|------------------------------------|
-| GET    | `/v1/status` | Verifica se a API está no ar (`{"status": "ok"}`) |
-| POST   | `/v1/auth/login` | Autentica no SUAP e retorna dados do usuário, sem tokens |
-| POST   | `/v1/acessos/validar` | Valida o acesso de uma matrícula (`{"autorizado": true/false}`) |
+| Método | Rota | Finalidade |
+|---|---|---|
+| GET | `/v1/status` | Health check |
+| POST | `/v1/auth/login` | Login de aluno ou servidor, com dados básicos do usuário |
+| POST | `/v1/acessos/validar` | Validação sem senha para a catraca |
 
-### POST /v1/auth/login
+### Login — `POST /v1/auth/login`
 
-Recebe `matricula` (7 ou 12 dígitos) e `senha` em JSON. Retorna `200` com
-`usuario` (`matricula`, `nome`, `tipo`), sem senha, access ou refresh. **Mudança de contrato:**
-clientes que antes liam `token` precisam ser adaptados; o login não cria uma sessão autenticada.
+O aplicativo envia a matrícula (12 dígitos para aluno ou 7 para servidor) e a senha pessoal do SUAP. A API autentica no SUAP, consulta o registro correspondente e devolve somente os campos mínimos do perfil. O access token e o refresh token do SUAP são usados internamente e nunca são devolvidos ao aplicativo.
 
-Limites padrão: 5 tentativas por matrícula e 20 por IP, em 15 minutos. Ao exceder qualquer
-limite, retorna `429` com `erro: limite_tentativas` e cabeçalho `Retry-After` em segundos.
-Ajuste `LOGIN_LIMITE_MATRICULA`, `LOGIN_LIMITE_IP` e `LOGIN_JANELA_SEGUNDOS` no `.env`.
-Contadores SQLite são independentes, persistidos e atualizados atomicamente.
+**Requisição**
 
-Veja [geração de token de teste no Postman e execução local](docs/token-teste-postman.md).
-
-### POST /v1/acessos/validar
-
-Corpo JSON com `matricula` (12 dígitos para aluno ou 7 para servidor) e `catraca_id`
-(precisa estar em `CATRACAS_CADASTRADAS`). A API consulta o SUAP com o token de serviço
-`SUAP_TOKEN` e verifica a situação do aluno ou servidor.
-
-```bash
-curl -X POST http://127.0.0.1:5000/v1/acessos/validar \
-  -H "Content-Type: application/json" \
-  -d '{"matricula": "<matricula>", "catraca_id": "CATRACA-01"}'
+```json
+{"matricula":"202400000001","senha":"SENHA_DO_USUARIO"}
 ```
 
-| Código | Resposta | Quando |
-|--------|----------|--------|
-| 200 | `{"autorizado": true/false}` | Consulta concluída |
-| 400 | `matricula_invalida` ou `catraca_ausente` | Corpo inválido (verificado nesta ordem) |
-| 401 | `autenticacao_recusada` | O SUAP recusou o token |
-| 403 | `catraca_nao_cadastrada` / `acesso_negado` | Catraca fora da lista, ou o SUAP negou a operação |
-| 502 | `resposta_invalida`, `recurso_nao_encontrado` etc. | Resposta inesperada do SUAP |
-| 503 | `timeout`, `erro_conexao`, `suap_indisponivel`, `limite_requisicoes` | SUAP fora do ar ou lento (nunca devolve `autorizado: false` nesse caso) |
+**Resposta `200`**
 
-Os erros têm o formato `{"erro": "<codigo>", "mensagem": "..."}`.
-
-## Histórico de acessos
-
-Cada chamada a `/v1/acessos/validar` é registrada em `ifpass.db` (SQLite,
-criado automaticamente e não versionado), na tabela `historico_acessos`, com
-`matricula`, `catraca_id`, `data_hora`, `resultado` (`Permitido`, `Negado` ou
-`Erro`) e `detalhes_erro`. A senha e o token não são gravados.
-
-Para consultar sem alterar nada:
-
-```bash
-python -c "import sqlite3; [print(l) for l in sqlite3.connect('ifpass.db').execute('SELECT * FROM historico_acessos')]"
+```json
+{
+  "usuario":{"matricula":"202400000001","nome":"Nome do Aluno","tipo":"aluno"}
+}
 ```
 
-## Publicação (demonstração)
+O login não persiste senha, access token, refresh token ou perfil no banco. Use HTTPS. A senha é usada somente na chamada de autenticação ao SUAP.
 
-A API está preparada para o [Render](https://render.com) (plano gratuito) pelo
-arquivo `render.yaml`. A rota de login recebe a **senha do usuário**: use sempre HTTPS (o
-Render já fornece).
+O login também limita tentativas por IP e por matrícula. Os padrões são 20 tentativas por IP, 5 por matrícula em uma janela de 120 segundos. Ao atingir o limite, a API responde `429 limite_tentativas`, inclui `Retry-After` em segundos e `Cache-Control: no-store`. Requisições com corpo inválido também contam no limite por IP.
 
-### Passo a passo (manual)
+### Fluxo da catraca — `POST /v1/acessos/validar`
 
-1. Crie uma conta no Render (pode entrar com o GitHub).
-2. Clique em **New → Blueprint** e informe o repositório
-   `https://github.com/elenilsonvieira/ifpass-api` (é público; se preferir,
-   conecte sua conta do GitHub) e a branch `main`.
-3. Confirme os dados lidos do `render.yaml` e clique em **Apply**.
-4. Aguarde o primeiro deploy. Quando aparecer **Live**, copie a URL do serviço
-   (algo como `https://ifpass-api.onrender.com`).
+A catraca **não envia nem solicita senha**. O aplicativo/controlador envia somente matrícula e `catraca_id`. A API obtém o token de serviço configurado no servidor, consulta aluno ou servidor no SUAP e verifica vínculo/situação ativa. **Não há filtro pelo Campus Guarabira**: a autorização considera a situação do vínculo retornada pelo SUAP, independentemente do campus.
 
-Sem Blueprint, vale **New → Web Service** com: build `pip install -r requirements.txt`,
-start `gunicorn "app:create_app()" --bind 0.0.0.0:$PORT --workers 1 --timeout 30`
-e *Health Check Path* `/v1/status`.
+**Requisição**
 
-### Variáveis de ambiente
-
-Já vêm do `render.yaml`; para alterar, abra o serviço → aba **Environment**.
-
-| Variável | Valor sugerido | Para que serve |
-|----------|----------------|----------------|
-| `FLASK_DEBUG` | `0` | Desliga o modo debug em produção |
-| `SUAP_BASE_URL` | `https://suap.ifpb.edu.br/api` | Endereço da API do SUAP |
-| `SUAP_TIMEOUT_SEGUNDOS` | `10` | Tempo máximo de espera pelo SUAP |
-| `CATRACAS_CADASTRADAS` | `CATRACA-01` | Catracas aceitas (separe por vírgula) |
-
-### Testando a API publicada
-
-Troque `<URL>` pela URL do serviço:
-
-```bash
-curl <URL>/v1/status
-
-curl -X POST <URL>/v1/acessos/validar \
-  -H "Content-Type: application/json" \
-  -d '{"matricula": "<matricula>", "catraca_id": "CATRACA-01"}'
+```json
+{"matricula":"202400000001","catraca_id":"CATRACA-01"}
 ```
 
-Não cole credenciais reais em comandos que ficam no histórico do terminal nem
-na tela durante a gravação do vídeo.
+**Resposta `200`**
 
-O app mobile deve apontar para a URL publicada e enviar `matricula` e
-`catraca_id` no corpo de `POST /v1/acessos/validar`.
+```json
+{"autorizado":true}
+```
 
-### Limitações do plano gratuito
+Matrícula de aluno: 12 dígitos. Matrícula de servidor: 7 dígitos. A catraca precisa estar listada em `CATRACAS_CADASTRADAS`.
 
-- O serviço **dorme após 15 minutos sem tráfego**; a primeira chamada depois
-  disso pode levar cerca de 1 minuto. Antes da demonstração, acorde-o com
-  `GET <URL>/v1/status`.
-- O `ifpass.db` é **efêmero**: o histórico de acessos se perde a cada reinício
-  ou novo deploy.
-- A API só deve ser usada por HTTPS, pois recebe a senha do aluno.
+### Erros HTTP
+
+Todos os erros seguem o formato `{"erro":"codigo","mensagem":"descrição"}` (erros originados no SUAP podem incluir `origem` e `status_suap`; detalhes brutos do SUAP nunca são expostos).
+
+| HTTP | Códigos comuns | Significado |
+|---|---|---|
+| 400 | `corpo_invalido`, `matricula_invalida`, `catraca_ausente`, `credenciais_invalidas` | Dados enviados inválidos |
+| 401 | `credenciais_invalidas` | Matrícula/senha recusadas no login |
+| 403 | `catraca_nao_cadastrada`, `acesso_negado` | Catraca não cadastrada ou operação proibida |
+| 404 | `usuario_nao_encontrado` | SUAP autenticou, mas não localizou o cadastro |
+| 429 | `limite_tentativas`, `limite_requisicoes` | Limite local de login por IP/matrícula ou limite de requisições do SUAP; respeite `Retry-After` quando enviado |
+| 502 | `resposta_invalida`, `recurso_nao_encontrado`, `erro_suap` | Resposta inesperada/incompatível do SUAP |
+| 503 | `token_servico_expirado`, `timeout`, `erro_conexao`, `suap_indisponivel` | Token de serviço não pôde ser renovado ou SUAP indisponível |
+
+Um erro `503` nunca deve ser interpretado como acesso negado. O cliente deve apresentar indisponibilidade temporária e permitir nova tentativa. Em `429`, respeite o intervalo de espera antes de repetir.
+
+## Token de serviço e renovação
+
+O token de serviço é distinto do access token pessoal usado internamente durante o login. Configure no ambiente do servidor:
+
+- `SUAP_TOKEN`: access token JWT atual;
+- `SUAP_REFRESH_TOKEN`: refresh token correspondente;
+- `SUAP_REFRESH_URL`: opcional; por padrão `${SUAP_BASE_URL}/jwt/refresh_token/`;
+- `SUAP_TOKEN_MARGEM_SEGUNDOS`: antecedência para renovar antes do `exp` (padrão 30).
+
+Quando o access token estiver vencido ou próximo de vencer, a API faz `POST` ao endpoint de refresh com `{"refresh":"..."}`. Se o SUAP rotacionar o refresh token, o novo valor é mantido somente em memória até o processo reiniciar. Em caso de refresh inválido/expirado, a API retorna `503 token_servico_expirado`; será necessário cadastrar um novo par de tokens no ambiente. Falhas `429` são repassadas como `429`. Não há persistência de tokens nem de senhas.
+
+## Histórico
+
+As tentativas da catraca são registradas em SQLite com matrícula, catraca, horário, resultado e código de erro. Senhas e tokens não são gravados. O SQLite local/efêmero do Render não é armazenamento durável.
+
+## Render
+
+O `render.yaml` configura o serviço e declara `SUAP_TOKEN`, `SUAP_REFRESH_TOKEN` e `SUAP_REFRESH_URL` como segredos a preencher manualmente. Para publicar:
+
+1. No Render, crie/atualize o Blueprint conectado ao repositório e branch desejada.
+2. Abra **Environment** do serviço e informe `SUAP_TOKEN` e `SUAP_REFRESH_TOKEN` usando os campos secretos. Informe `SUAP_REFRESH_URL` somente se o endpoint for diferente do padrão.
+3. Salve e aguarde o deploy. Não coloque os valores no `render.yaml`, README, commits ou logs.
+4. Teste `GET https://<servico>.onrender.com/v1/status` e depois os endpoints em ambiente autorizado.
+
+**A publicação e o teste com o aplicativo dependem da validação prévia da equipe responsável pela catraca.** Não considerar o fluxo liberado para produção antes dessa aprovação.
