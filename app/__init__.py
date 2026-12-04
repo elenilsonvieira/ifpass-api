@@ -3,6 +3,7 @@ from flask import Flask, jsonify
 from app.config import Config
 from app.db import init_db
 from app.services.login_limit import LoginLimiter
+from app.v1.admin_routes import bp as admin_bp
 from werkzeug.exceptions import HTTPException
 
 
@@ -11,7 +12,7 @@ def create_app(config_class=Config):
     app.config.from_object(config_class)
 
     # Inicializa o banco de dados, criando as tabelas se necessário
-    init_db()
+    init_db(app.config.get("ADMIN_INICIAL"))
     app.extensions["login_limiter"] = LoginLimiter(
         app.config["LOGIN_LIMITE_IP"],
         app.config["LOGIN_LIMITE_MATRICULA"],
@@ -23,6 +24,7 @@ def create_app(config_class=Config):
 
     app.register_blueprint(v1_bp, url_prefix="/v1")
     app.register_blueprint(auth_bp, url_prefix="/v1/auth")
+    app.register_blueprint(admin_bp, url_prefix="/v1/administradores")
 
     # A API responde JSON
     @app.errorhandler(404)

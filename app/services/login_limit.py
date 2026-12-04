@@ -1,4 +1,4 @@
-"""Limites independentes de login, compartilhados via SQLite."""
+"""Limites independentes de login, compartilhados via PostgreSQL."""
 
 import hashlib
 import math
@@ -26,25 +26,26 @@ class LoginLimiter:
 
         conn = get_db_connection()
         try:
-            # Bloqueia escritores até verificar e atualizar ambos os contadores.
-            conn.execute("BEGIN IMMEDIATE")
+            cursor = conn.cursor()
+            cursor.execute("LOCK TABLE limites_login IN SHARE ROW EXCLUSIVE MODE")
             agora = self.clock()
-            conn.execute("DELETE FROM limites_login WHERE expira_em <= ?", (agora,))
+            cursor.execute("DELETE FROM limites_login WHERE expira_em <= %s", (agora,))
             espera = 0
             for chave, limite in chaves:
-                linha = conn.execute(
-                    "SELECT tentativas, expira_em FROM limites_login WHERE chave = ?",
+                cursor.execute(
+                    "SELECT tentativas, expira_em FROM limites_login WHERE chave = %s",
                     (chave,),
-                ).fetchone()
+                )
+                linha = cursor.fetchone()
                 if linha and linha["tentativas"] >= limite:
                     espera = max(espera, math.ceil(linha["expira_em"] - agora))
 
             if not espera:
                 for chave, _ in chaves:
-                    conn.execute("""
+                    cursor.execute("""
                         INSERT INTO limites_login (chave, tentativas, expira_em)
-                        VALUES (?, 1, ?)
-                        ON CONFLICT(chave) DO UPDATE SET tentativas = tentativas + 1
+                        VALUES (%s, 1, %s)
+                        ON CONFLICT(chave) DO UPDATE SET tentativas = limites_login.tentativas + 1
                     """, (chave, agora + self.janela))
             conn.commit()
             return espera

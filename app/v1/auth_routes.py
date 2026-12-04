@@ -1,40 +1,11 @@
 """Rotas de autenticação do aplicativo."""
 
-import math
-
 from flask import Blueprint, current_app, jsonify, request
 
 from app.services import auth, suap
+from app.v1.limite import matricula_para_limite, verificar_limite
 
 bp = Blueprint("auth", __name__)
-
-
-def _matricula_para_limite(valor):
-    """Retorna apenas matrículas em formato plausível para a chave do contador."""
-    if (
-        isinstance(valor, str)
-        and len(valor) in auth.TAMANHOS_MATRICULA
-        and valor.isascii()
-        and valor.isdigit()
-    ):
-        return valor
-    return None
-
-
-def _verificar_limite(ip, matricula=None):
-    limiter = current_app.extensions["login_limiter"]
-    espera = limiter.consumir(ip, matricula)
-    if espera <= 0:
-        return None
-
-    resposta = jsonify({
-        "erro": "limite_tentativas",
-        "mensagem": "Muitas tentativas de login. Tente novamente mais tarde.",
-    })
-    resposta.status_code = 429
-    resposta.headers["Retry-After"] = str(max(1, math.ceil(espera)))
-    resposta.headers["Cache-Control"] = "no-store"
-    return resposta
 
 
 @bp.post("/login")
@@ -44,7 +15,7 @@ def login():
 
     # Mesmo uma requisição com corpo inválido consome o limite do IP.
     if not isinstance(corpo, dict):
-        bloqueio = _verificar_limite(ip)
+        bloqueio = verificar_limite(ip)
         if bloqueio is not None:
             return bloqueio
         return jsonify({
@@ -57,7 +28,7 @@ def login():
 
     # Registra a tentativa antes da validação/autenticação. Falhas e
     # logins contam igualmente, sem chamar o SUAP após bloqueio.
-    bloqueio = _verificar_limite(ip, _matricula_para_limite(matricula))
+    bloqueio = verificar_limite(ip, matricula_para_limite(matricula))
     if bloqueio is not None:
         return bloqueio
 

@@ -26,3 +26,8 @@ class Config:
     LOGIN_LIMITE_IP = int(os.getenv("LOGIN_LIMITE_IP", "20"))
     LOGIN_LIMITE_MATRICULA = int(os.getenv("LOGIN_LIMITE_MATRICULA", "5"))
     LOGIN_JANELA_SEGUNDOS = int(os.getenv("LOGIN_JANELA_SEGUNDOS", "900"))
+    DATABASE_URL = os.getenv(
+        "DATABASE_URL",
+        "postgresql://ifpass:ifpass@localhost:5432/ifpass"
+    ).strip()
+    ADMIN_INICIAL = os.getenv("ADMIN_INICIAL", "").strip()

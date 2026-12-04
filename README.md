@@ -12,10 +12,11 @@ python -m venv .venv
 # Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env  # no Windows: copy .env.example .env
+docker compose up -d  # sobe o Postgres local
 python run.py
 ```
 
-Configure `.env` com `SUAP_TOKEN` e `SUAP_REFRESH_TOKEN` fornecidos para a integração. Nunca versione valores reais desses segredos. Para testes:
+Configure `.env` com `SUAP_TOKEN` e `SUAP_REFRESH_TOKEN` fornecidos para a integração. Nunca versione valores reais desses segredos. `DATABASE_URL` aponta para o banco Postgres (o padrão corresponde ao do `docker-compose.yml`) e `ADMIN_INICIAL` define a matrícula do primeiro administrador, cadastrada na inicialização. Para testes (com o banco no ar):
 
 ```bash
 pytest
@@ -98,7 +99,7 @@ Quando o access token estiver vencido ou próximo de vencer, a API faz `POST` ao
 
 ## Histórico
 
-As tentativas da catraca são registradas em SQLite com matrícula, catraca, horário, resultado e código de erro. Senhas e tokens não são gravados. O SQLite local/efêmero do Render não é armazenamento durável.
+As tentativas da catraca são registradas no Postgres com matrícula, catraca, horário, resultado e código de erro. Senhas e tokens não são gravados.
 
 ## Render
 
