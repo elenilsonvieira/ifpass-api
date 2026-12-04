@@ -1,48 +1,74 @@
-import sqlite3
 import os
+import psycopg2
+from psycopg2.extras import RealDictCursor
 
-# Pega o caminho raiz do projeto para salvar o ifpass.db no lugar certo
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DB_PATH = os.path.join(BASE_DIR, 'ifpass.db')
+from app.config import Config
 
 
 def get_db_connection():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    return conn
+    database_url = os.getenv("DATABASE_URL", Config.DATABASE_URL).strip()
+    return psycopg2.connect(database_url, cursor_factory=RealDictCursor)
 
 
-def init_db():
+def init_db(admin_inicial=None):
     conn = get_db_connection()
-    cursor = conn.cursor()
-    # Cria a tabela seguindo as regras do PO
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS historico_acessos (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            matricula TEXT,
-            catraca_id TEXT,
-            data_hora DATETIME DEFAULT CURRENT_TIMESTAMP,
-            resultado TEXT NOT NULL,
-            detalhes_erro TEXT
-        )
-    ''')
+    try:
+        cursor = conn.cursor()
 
-    # Garante a coluna em bancos já criados antes desta alteração
-    colunas = [
-        linha["name"]
-        for linha in cursor.execute("PRAGMA table_info(historico_acessos)").fetchall()
-    ]
-    if "catraca_id" not in colunas:
-        cursor.execute("ALTER TABLE historico_acessos ADD COLUMN catraca_id TEXT")
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS historico_acessos (
+                id SERIAL PRIMARY KEY,
+                matricula TEXT,
+                catraca_id TEXT,
+                data_hora TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                resultado TEXT NOT NULL,
+                detalhes_erro TEXT
+            )
+        """)
 
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS limites_login (
-            chave TEXT PRIMARY KEY,
-            tentativas INTEGER NOT NULL,
-            expira_em REAL NOT NULL
-        )
-    """)
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_limites_login_expira ON limites_login(expira_em)")
+        cursor.execute("""
+            ALTER TABLE historico_acessos
+            ADD COLUMN IF NOT EXISTS catraca_id TEXT
+        """)
 
-    conn.commit()
-    conn.close()
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS limites_login (
+                chave TEXT PRIMARY KEY,
+                tentativas INTEGER NOT NULL,
+                expira_em DOUBLE PRECISION NOT NULL
+            )
+        """)
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS idx_limites_login_expira
+            ON limites_login(expira_em)
+        """)
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS administradores (
+                matricula TEXT PRIMARY KEY,
+                criado_por TEXT,
+                criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+        matricula_inicial = (
+            admin_inicial
+            if admin_inicial is not None
+            else os.getenv("ADMIN_INICIAL", Config.ADMIN_INICIAL)
+        ).strip()
+
+        if (
+            matricula_inicial
+            and len(matricula_inicial) in {7, 12}
+            and matricula_inicial.isascii()
+            and matricula_inicial.isdigit()
+        ):
+            cursor.execute("""
+                INSERT INTO administradores (matricula, criado_por)
+                VALUES (%s, %s)
+                ON CONFLICT (matricula) DO NOTHING
+            """, (matricula_inicial, "sistema"))
+
+        conn.commit()
+    finally:
+        conn.close()

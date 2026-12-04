@@ -132,10 +132,12 @@ def test_login_nao_grava_historico(client, monkeypatch):
     from app.db import get_db_connection
     conexao = get_db_connection()
     try:
-        linhas = conexao.execute("SELECT * FROM historico_acessos").fetchall()
+        cursor = conexao.cursor()
+        cursor.execute("SELECT * FROM historico_acessos")
+        linhas = cursor.fetchall()
+        assert linhas == []
     finally:
         conexao.close()
-    assert linhas == []
 
 
 def test_realizar_login_nao_retem_senha_ou_refresh():

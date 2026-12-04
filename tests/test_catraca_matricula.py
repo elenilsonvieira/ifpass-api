@@ -81,9 +81,12 @@ def corpo(matricula=ALUNO, catraca_id=CATRACA):
 
 def ler_historico():
     conn = get_db_connection()
-    linhas = conn.execute("SELECT * FROM historico_acessos").fetchall()
-    conn.close()
-    return linhas
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM historico_acessos")
+        return cursor.fetchall()
+    finally:
+        conn.close()
 
 
 # REGRA: ALUNO
