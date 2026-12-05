@@ -32,6 +32,9 @@ def init_db(admin_inicial=None):
                     data_hora TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     resultado TEXT NOT NULL,
                     detalhes_erro TEXT,
+                    catraca TEXT,
+                    campus TEXT,
+                    tipo_usuario TEXT,
 
                     CONSTRAINT fk_historico_catracas
                         FOREIGN KEY (catraca_id)
@@ -40,9 +43,18 @@ def init_db(admin_inicial=None):
                 )
             """)
 
+            # Migração compatível com bancos criados em versões anteriores.
+            cursor.execute("ALTER TABLE historico_acessos ADD COLUMN IF NOT EXISTS catraca TEXT")
+            cursor.execute("ALTER TABLE historico_acessos ADD COLUMN IF NOT EXISTS campus TEXT")
+            cursor.execute("ALTER TABLE historico_acessos ADD COLUMN IF NOT EXISTS tipo_usuario TEXT")
+
             cursor.execute("""
                 CREATE INDEX IF NOT EXISTS idx_historico_catraca
                 ON historico_acessos(catraca_id)
+            """)
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS idx_historico_matricula_data
+                ON historico_acessos(matricula, data_hora DESC)
             """)
 
             cursor.execute("""
