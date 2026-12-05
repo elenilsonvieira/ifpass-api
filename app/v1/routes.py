@@ -1,7 +1,7 @@
 
 from flask import Blueprint, current_app, jsonify, request
 
-from app.services import catraca, suap
+from app.services import catracaService, suap
 from app.services.historico import registrar_tentativa_acesso
 
 bp = Blueprint("v1", __name__)
@@ -67,7 +67,8 @@ def _decidir_acesso():
             "mensagem": "O identificador da catraca deve ser informado."
         }, 400
 
-    if not catraca.catraca_cadastrada(catraca_id, current_app.config):
+    #verifica se catraca existe no banco de dados
+    if not catracaService.is_catraca_cadastrada(catraca_id):
         return {
             "erro": "catraca_nao_cadastrada",
             "mensagem": "A catraca informada não está cadastrada."
