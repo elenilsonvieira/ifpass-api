@@ -2,7 +2,8 @@
 from flask import Blueprint, current_app, jsonify, request
 
 from app.services import catracaService, suap
-from app.services.historico import registrar_tentativa_acesso
+from app.services.historico import registrar_tentativa_acesso, listar_por_matricula
+from app.services import admin
 
 bp = Blueprint("v1", __name__)
 
@@ -130,20 +131,123 @@ def validar_acesso():
     matricula = _ler_matricula()
     catraca_id = _ler_catraca_id()
 
-    resultado = "Erro"
     detalhes_erro = corpo.get("erro")
 
-    if codigo == 200:
-        if corpo.get("autorizado") == True:
-            resultado = "Permitido"
-        else:
-            resultado = "Negado"
+    catraca_nome = catraca_id
+    campus = None
+    catraca_pk = None
+    if catraca_id and catraca_id.isascii() and catraca_id.isdigit():
+        catraca_cadastrada = catracaService.buscar_por_id(int(catraca_id))
+        if catraca_cadastrada is not None:
+            catraca_nome = catraca_cadastrada.nome
+            campus = catraca_cadastrada.campus
+            catraca_pk = str(catraca_cadastrada.id)
+
+    corpo_requisicao = request.get_json(silent=True)
+    matricula_informada = (
+        corpo_requisicao.get("matricula")
+        if isinstance(corpo_requisicao, dict)
+        and isinstance(corpo_requisicao.get("matricula"), str)
+        else None
+    )
+    tipo_usuario = (
+        "aluno" if matricula and len(matricula) == 12
+        else "servidor" if matricula and len(matricula) == 7
+        else None
+    )
+    resultado = "Liberado" if codigo == 200 and corpo.get("autorizado") is True else "Negado"
 
     registrar_tentativa_acesso(
-        matricula,
+        matricula_informada,
         resultado,
         detalhes_erro,
-        catraca_id
+        catraca_pk,
+        catraca_nome,
+        campus,
+        tipo_usuario,
     )
 
     return jsonify(corpo), codigo
+
+
+@bp.post("/acessos/historico")
+def consultar_historico():
+    """Consulta o próprio histórico ou, para administradores, o de outro usuário."""
+    corpo = request.get_json(silent=True)
+    if not isinstance(corpo, dict):
+        return jsonify({"erro": "corpo_invalido", "mensagem": "Envie um objeto JSON."}), 400
+
+    matricula = corpo.get("matricula")
+    senha = corpo.get("senha")
+    matricula_alvo = corpo.get("matricula_alvo")
+
+    try:
+        if matricula_alvo is not None:
+            # A verificação autentica a pessoa solicitante no SUAP e confirma
+            # sua permissão na tabela de administradores.
+            admin.verificar_administrador(matricula, senha, current_app.config)
+            if not isinstance(matricula_alvo, str) or not auth_matricula_valida(matricula_alvo):
+                return jsonify({"erro": "matricula_invalida", "mensagem": "Matrícula alvo inválida."}), 400
+            alvo = matricula_alvo
+        else:
+            usuario = admin.autenticar_usuario_suap(matricula, senha, current_app.config)
+            alvo = usuario["matricula"]
+    except admin.ErroAdmin as erro:
+        return jsonify({"erro": erro.codigo, "mensagem": erro.mensagem}), erro.status_http
+
+    try:
+        pagina = int(request.args.get("pagina", "1"))
+        por_pagina = int(request.args.get("por_pagina", "20"))
+        if pagina < 1 or por_pagina < 1 or por_pagina > 100:
+            raise ValueError
+    except (TypeError, ValueError):
+        return jsonify({"erro": "paginacao_invalida", "mensagem": "Use pagina >= 1 e por_pagina entre 1 e 100."}), 400
+
+    registros, total = listar_por_matricula(alvo, pagina, por_pagina)
+
+    # O nome é consultado no SUAP com o token de serviço e nunca persistido.
+    nomes = {}
+    if registros:
+        try:
+            token = suap.obter_token_servico(current_app.config)
+            for registro in registros:
+                matricula_registro = registro["matricula"]
+                if matricula_registro in nomes:
+                    continue
+                if registro["tipo_usuario"] == "aluno" or len(matricula_registro) == 12:
+                    pessoa = suap.buscar_aluno(matricula_registro, token, current_app.config)
+                else:
+                    pessoa = suap.buscar_servidor(matricula_registro, token, current_app.config)
+                nomes[matricula_registro] = pessoa.get("nome", "") if pessoa else ""
+        except suap.SuapErro as erro:
+            status = 503 if erro.codigo in ("timeout", "erro_conexao", "suap_indisponivel", "token_servico_expirado") else 502
+            return jsonify({"erro": erro.codigo, "mensagem": "Não foi possível consultar os nomes no SUAP."}), status
+
+    itens = [{
+        "horario": item["data_hora"].isoformat() if item["data_hora"] else None,
+        "matricula": item["matricula"],
+        "nome": nomes.get(item["matricula"], ""),
+        "tipo_usuario": item["tipo_usuario"] or ("aluno" if len(item["matricula"]) == 12 else "servidor" if len(item["matricula"]) == 7 else None),
+        "campus": item["campus"],
+        "catraca": item["catraca"],
+        "resultado": item["resultado"],
+    } for item in registros]
+
+    return jsonify({
+        "data": itens,
+        "paginacao": {
+            "pagina": pagina,
+            "por_pagina": por_pagina,
+            "total": total,
+            "total_paginas": (total + por_pagina - 1) // por_pagina,
+        },
+    }), 200
+
+
+def auth_matricula_valida(matricula):
+    return (
+        isinstance(matricula, str)
+        and len(matricula) in _TAMANHOS_MATRICULA_VALIDOS
+        and matricula.isascii()
+        and matricula.isdigit()
+    )
