@@ -38,12 +38,15 @@ No `.env`, mantenha `FLASK_DEBUG=0`. Configure `SUAP_TOKEN` com o access de uma 
 SUAP_BASE_URL=https://suap.ifpb.edu.br/api
 SUAP_MODO=real
 FLASK_DEBUG=0
-CATRACAS_CADASTRADAS=CATRACA-01
 SUAP_TOKEN=<access obtido no SUAP>
+DATABASE_URL=postgresql://ifpass:ifpass@localhost:5433/ifpass
+ADMIN_INICIAL=<MATRICULA_ADMINISTRADORA>
 LOGIN_LIMITE_IP=20
 LOGIN_LIMITE_MATRICULA=5
 LOGIN_JANELA_SEGUNDOS=900
 ```
+
+O banco precisa estar no ar antes de iniciar a API (`docker compose up -d`, porta 5433 por padrão). `ADMIN_INICIAL` é a matrícula do primeiro administrador, cadastrada na inicialização.
 
 ```powershell
 python run.py
@@ -81,7 +84,7 @@ O access e o refresh são usados/descartados internamente, sem aparecer na respo
 Prefira os testes automatizados com SUAP simulado por mocks:
 
 ```powershell
-python -m pytest tests/test_auth.py tests/test_login_limit.py -q
+python -m pytest tests/v1/test_auth.py tests/v1/test_auth_limite_login.py -q
 ```
 
 Para uma demonstração no Postman sem chamar o SUAP, envie uma matrícula de formato válido e senha vazia: as primeiras 5 requisições para essa matrícula retornam 400; a sexta retorna 429 (supondo contadores vazios). Todas as requisições admitidas contam, inclusive sucessos e entradas inválidas. Envie as requisições em JSON; o cabeçalho `Retry-After` informa quantos segundos aguardar.
@@ -93,23 +96,42 @@ Para uma demonstração no Postman sem chamar o SUAP, envie uma matrícula de fo
 }
 ```
 
-Os limites são independentes: 5 por matrícula válida e 20 por IP, durante uma janela de 900 segundos iniciada na primeira tentativa admitida. Os valores podem ser alterados no `.env`; reinicie a API após editar. O contador não é zerado após sucesso e requisições já bloqueadas não consomem novas tentativas. O SQLite conserva contadores até expirar, inclusive após reiniciar a aplicação.
+Os limites são independentes: 5 por matrícula válida e 20 por IP, durante uma janela de 900 segundos iniciada na primeira tentativa admitida. Os valores podem ser alterados no `.env`; reinicie a API após editar. O contador não é zerado após sucesso e requisições já bloqueadas não consomem novas tentativas. Os contadores ficam na tabela `limites_login` do Postgres e são conservados até expirar, inclusive após reiniciar a aplicação.
 
-## 6. Testar a catraca local
+## 6. Cadastrar a catraca e testar a validação local
 
-Envie **POST** `http://127.0.0.1:5000/v1/acessos/validar`:
+A catraca precisa estar cadastrada antes do teste. Como administrador (a matrícula de `ADMIN_INICIAL`), envie **POST** `http://127.0.0.1:5000/v1/administradores/catracas`:
 
 ```json
 {
   "matricula": "{{matricula_suap}}",
-  "catraca_id": "CATRACA-01"
+  "senha": "{{senha_suap}}",
+  "nome": "Portaria Guarabira",
+  "campus": "Guarabira"
 }
 ```
+
+A resposta `201` traz o `id` numérico da catraca; guarde-o:
+
+```json
+{"catraca": {"id": 1, "nome": "Portaria Guarabira", "campus": "Guarabira"}}
+```
+
+Depois envie **POST** `http://127.0.0.1:5000/v1/acessos/validar`, usando esse id (como texto) em `catraca_id`:
+
+```json
+{
+  "matricula": "{{matricula_suap}}",
+  "catraca_id": "1"
+}
+```
+
+Uma catraca não cadastrada retorna `403 catraca_nao_cadastrada`.
 
 A API usa `SUAP_TOKEN` no servidor; não envie senha nem token na requisição da catraca. O retorno esperado de uma consulta bem-sucedida é `{"autorizado": true}` ou `{"autorizado": false}`, conforme o vínculo. Em caso de token de serviço ausente/expirado, retorna 503; gere um novo access e atualize `.env`, reiniciando a API.
 
 ## Observações de implantação
 
 - O IP é `request.remote_addr`, sem confiar em `X-Forwarded-For` fornecido pelo cliente. Em ambiente com proxy reverso, configure a resolução de IP somente após verificar a quantidade de proxies confiáveis; do contrário, clientes podem compartilhar o mesmo IP de origem.
-- SQLite compartilha os contadores entre processos usando o mesmo arquivo. Para várias instâncias/containers com discos separados, migre o limitador para armazenamento compartilhado, como Redis.
+- Os contadores ficam no Postgres, compartilhados entre processos e instâncias que usam o mesmo banco.
 - Nunca envie segredos por URL/query string. Use HTTPS fora de localhost e mantenha logs de proxy/APM sem corpo ou cabeçalhos de autenticação. Não habilite depuração HTTP.

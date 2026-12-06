@@ -1,16 +1,23 @@
 openapi: 3.0.3
 info:
   title: IFPASS API
-  version: 1.1.0
+  version: 1.2.0
   description: >-
-    API de autenticação SUAP e validação de acesso à catraca. O login usa
+    API de autenticação SUAP, validação de acesso à catraca, histórico de
+    acessos e gerenciamento de administradores e catracas. O login usa
     credenciais pessoais; a catraca não envia senha e não restringe campus.
 servers:
   - url: http://localhost:5000
     description: Desenvolvimento local
+tags:
+  - name: Status
+  - name: Autenticação
+  - name: Acessos
+  - name: Administração
 paths:
   /v1/status:
     get:
+      tags: [Status]
       summary: Verificar disponibilidade da API
       responses:
         '200':
@@ -20,78 +27,79 @@ paths:
               example: {status: ok}
   /v1/auth/login:
     post:
+      tags: [Autenticação]
       summary: Autenticar aluno ou servidor
       description: >-
         Recebe matrícula e senha pessoal, autentica no SUAP e retorna somente
         os dados básicos do usuário. Access e refresh tokens do SUAP são usados
-        internamente e nunca são enviados ao aplicativo.
+        internamente e nunca são enviados ao aplicativo. Sujeito ao limite de
+        tentativas por IP e por matrícula.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [matricula, senha]
-              properties:
-                matricula:
-                  type: string
-                  pattern: '^(?:[0-9]{7}|[0-9]{12})$'
-                  example: '202400000001'
-                senha:
-                  type: string
-                  format: password
-                  example: senha-do-usuario
+              $ref: '#/components/schemas/Credenciais'
             example: {matricula: '202400000001', senha: senha-do-usuario}
       responses:
         '200':
           description: Login realizado
           content:
             application/json:
+              schema:
+                type: object
+                required: [usuario]
+                properties:
+                  usuario:
+                    $ref: '#/components/schemas/Usuario'
               example:
                 usuario: {matricula: '202400000001', nome: Nome do Aluno, tipo: aluno}
         '400':
-          description: Corpo ou credenciais em formato inválido
+          description: Corpo ou credenciais em formato inválido (`corpo_invalido`, `credenciais_invalidas`)
           content:
             application/json:
-              example: {erro: credenciais_invalidas, mensagem: Informe matrícula e senha válidas.}
+              schema: {$ref: '#/components/schemas/Erro'}
+              example: {erro: credenciais_invalidas, mensagem: Informe uma matrícula de 12 dígitos (aluno) ou 7 dígitos (servidor) e uma senha.}
         '401':
           description: Matrícula ou senha recusada pelo SUAP
           content:
             application/json:
+              schema: {$ref: '#/components/schemas/Erro'}
               example: {erro: credenciais_invalidas, mensagem: Matrícula ou senha inválida.}
         '403':
-          description: SUAP negou a consulta do perfil
-        '404':
-          description: Usuário não encontrado após autenticação
-        '429':
-          description: Limite local de tentativas ou limite de requisições do SUAP
-          headers:
-            Retry-After:
-              description: Segundos até poder tentar novamente (presente no limite local)
-              schema:
-                type: integer
-            Cache-Control:
-              schema:
-                type: string
-                example: no-store
+          description: SUAP negou a consulta do perfil (`acesso_negado`)
           content:
             application/json:
-              examples:
-                limite_local:
-                  value: {erro: limite_tentativas, mensagem: Muitas tentativas de login. Tente novamente mais tarde.}
-                limite_suap:
-                  value: {erro: limite_requisicoes, mensagem: Aguarde antes de tentar novamente.}
+              schema: {$ref: '#/components/schemas/Erro'}
+              example: {erro: acesso_negado, mensagem: O SUAP não permitiu consultar os dados deste usuário.}
+        '404':
+          description: Usuário não encontrado após autenticação (`usuario_nao_encontrado`)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Erro'}
+              example: {erro: usuario_nao_encontrado, mensagem: As credenciais foram autenticadas, mas o usuário não foi encontrado.}
+        '429': {$ref: '#/components/responses/LimiteTentativas'}
         '502':
-          description: Resposta inesperada do SUAP
+          description: Resposta inesperada do SUAP (`falha_suap`)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Erro'}
+              example: {erro: falha_suap, mensagem: Não foi possível concluir a autenticação no SUAP.}
         '503':
-          description: SUAP indisponível ou timeout
+          description: SUAP indisponível ou timeout (`suap_indisponivel`)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Erro'}
+              example: {erro: suap_indisponivel, mensagem: Não foi possível comunicar com o SUAP. Tente novamente mais tarde.}
   /v1/acessos/validar:
     post:
+      tags: [Acessos]
       summary: Validar acesso na catraca sem senha
       description: >-
         Recebe somente matrícula e identificador da catraca. Usa o token de
         serviço da API para consultar aluno (12 dígitos) ou servidor (7 dígitos).
-        Não exige senha e não aplica restrição ao Campus Guarabira.
+        Não exige senha, não exige autenticação e não aplica restrição ao Campus
+        Guarabira. Toda tentativa é registrada no histórico.
       requestBody:
         required: true
         content:
@@ -101,13 +109,15 @@ paths:
               required: [matricula, catraca_id]
               properties:
                 matricula:
-                  type: string
-                  pattern: '^(?:[0-9]{7}|[0-9]{12})$'
-                  example: '202400000001'
+                  $ref: '#/components/schemas/Matricula'
                 catraca_id:
                   type: string
-                  example: CATRACA-01
-            example: {matricula: '202400000001', catraca_id: CATRACA-01}
+                  pattern: '^[0-9]+$'
+                  description: >-
+                    Id numérico da catraca (campo `id` da resposta de
+                    `POST /v1/administradores/catracas`), enviado como texto.
+                  example: '1'
+            example: {matricula: '202400000001', catraca_id: '1'}
       responses:
         '200':
           description: Consulta concluída; autorizado indica a situação do vínculo
@@ -122,29 +132,375 @@ paths:
                 permitido: {value: {autorizado: true}}
                 negado: {value: {autorizado: false}}
         '400':
-          description: JSON, matrícula ou identificador da catraca inválido/ausente
+          description: JSON, matrícula ou identificador da catraca inválido/ausente (`matricula_invalida`, `catraca_ausente`)
           content:
             application/json:
+              schema: {$ref: '#/components/schemas/Erro'}
               example: {erro: matricula_invalida, mensagem: A matrícula deve conter 12 dígitos (aluno) ou 7 dígitos (servidor).}
-        '403':
-          description: Catraca não cadastrada ou operação proibida pelo SUAP
+        '401':
+          description: O SUAP recusou o token de serviço
           content:
             application/json:
+              schema: {$ref: '#/components/schemas/ErroSuap'}
+        '403':
+          description: Catraca não cadastrada (`catraca_nao_cadastrada`) ou operação proibida pelo SUAP
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Erro'}
               example: {erro: catraca_nao_cadastrada, mensagem: A catraca informada não está cadastrada.}
         '429':
           description: SUAP limitou a quantidade de requisições
           content:
             application/json:
-              example: {erro: limite_requisicoes, mensagem: O SUAP recebeu muitas requisições. Tente novamente mais tarde.}
+              schema: {$ref: '#/components/schemas/ErroSuap'}
+              example: {erro: limite_requisicoes, mensagem: O SUAP recebeu muitas requisições. Tente novamente mais tarde., origem: SUAP, status_suap: 429, detalhes: null}
         '502':
           description: Resposta inesperada do SUAP
           content:
             application/json:
-              example: {erro: resposta_invalida, mensagem: O SUAP retornou um formato de consulta inválido.}
+              schema: {$ref: '#/components/schemas/ErroSuap'}
+              example: {erro: resposta_invalida, mensagem: O SUAP retornou um formato de consulta inválido., origem: SUAP, status_suap: null, detalhes: null}
         '503':
           description: >-
             SUAP indisponível, timeout ou token de serviço expirado sem refresh
             válido. O cliente não deve interpretar este status como acesso negado.
           content:
             application/json:
-              example: {erro: token_servico_expirado, mensagem: O access token expirou e não foi possível renová-lo.}
+              schema: {$ref: '#/components/schemas/ErroSuap'}
+              example: {erro: token_servico_expirado, mensagem: O access token expirou e não foi possível renová-lo., origem: SUAP, status_suap: null, detalhes: null}
+  /v1/acessos/historico:
+    post:
+      tags: [Acessos]
+      summary: Consultar histórico de acessos
+      description: >-
+        Autentica a pessoa no SUAP e devolve o próprio histórico, do mais
+        recente ao mais antigo. Um administrador pode informar `matricula_alvo`
+        para consultar outra matrícula. Os nomes são consultados no SUAP a cada
+        requisição e não são gravados. Sujeito ao limite de tentativas.
+      parameters:
+        - name: pagina
+          in: query
+          schema: {type: integer, minimum: 1, default: 1}
+        - name: por_pagina
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/Credenciais'
+                - type: object
+                  properties:
+                    matricula_alvo:
+                      allOf:
+                        - $ref: '#/components/schemas/Matricula'
+                      description: Somente administradores. Matrícula cujo histórico será consultado.
+            example: {matricula: '202400000001', senha: senha-do-usuario}
+      responses:
+        '200':
+          description: Página do histórico
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, paginacao]
+                properties:
+                  data:
+                    type: array
+                    items: {$ref: '#/components/schemas/RegistroHistorico'}
+                  paginacao: {$ref: '#/components/schemas/Paginacao'}
+              example:
+                data:
+                  - horario: '2026-06-10T14:32:05.123456'
+                    matricula: '202400000001'
+                    nome: Nome do Aluno
+                    tipo_usuario: aluno
+                    campus: Guarabira
+                    catraca: Portaria Guarabira
+                    resultado: Liberado
+                paginacao: {pagina: 1, por_pagina: 20, total: 1, total_paginas: 1}
+        '400':
+          description: >-
+            Corpo ou credenciais inválidos, `matricula_alvo` inválida
+            (`matricula_invalida`) ou paginação fora do intervalo
+            (`paginacao_invalida`)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Erro'}
+              example: {erro: paginacao_invalida, mensagem: Use pagina >= 1 e por_pagina entre 1 e 100.}
+        '401': {$ref: '#/components/responses/CredenciaisRecusadas'}
+        '403':
+          description: >-
+            Sem permissão de administrador ao usar `matricula_alvo`
+            (`acesso_negado`) ou vínculo inativo (`vinculo_inativo`)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Erro'}
+              example: {erro: acesso_negado, mensagem: Acesso restrito a administradores.}
+        '429': {$ref: '#/components/responses/LimiteTentativas'}
+        '502': {$ref: '#/components/responses/FalhaSuap'}
+        '503': {$ref: '#/components/responses/SuapIndisponivel'}
+  /v1/administradores:
+    post:
+      tags: [Administração]
+      summary: Cadastrar administrador
+      description: >-
+        Somente administradores. Autentica quem solicita no SUAP, confirma que
+        é administrador e que a nova matrícula tem vínculo ativo. O primeiro
+        administrador é definido por `ADMIN_INICIAL`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/Credenciais'
+                - type: object
+                  required: [nova_matricula]
+                  properties:
+                    nova_matricula:
+                      allOf:
+                        - $ref: '#/components/schemas/Matricula'
+                      description: Matrícula a cadastrar. Também é aceito o nome `matricula_alvo`.
+            example: {matricula: '1000001', senha: senha-do-administrador, nova_matricula: '1000002'}
+      responses:
+        '201':
+          description: Administrador cadastrado
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [administrador]
+                properties:
+                  administrador: {$ref: '#/components/schemas/Usuario'}
+              example:
+                administrador: {matricula: '1000002', nome: Nome do Servidor, tipo: servidor}
+        '400':
+          description: Corpo ou credenciais inválidos, ou nova matrícula inválida (`matricula_invalida`)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Erro'}
+              example: {erro: matricula_invalida, mensagem: A matrícula do novo administrador deve conter 12 dígitos (aluno) ou 7 dígitos (servidor).}
+        '401': {$ref: '#/components/responses/CredenciaisRecusadas'}
+        '403':
+          description: Quem solicita não é administrador (`acesso_negado`) ou o indicado não tem vínculo ativo (`vinculo_inativo`)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Erro'}
+              example: {erro: acesso_negado, mensagem: Acesso restrito a administradores.}
+        '409':
+          description: A matrícula já é administradora (`administrador_existente`)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Erro'}
+              example: {erro: administrador_existente, mensagem: Esta matrícula já está cadastrada como administradora.}
+        '429': {$ref: '#/components/responses/LimiteTentativas'}
+        '502': {$ref: '#/components/responses/FalhaSuap'}
+        '503': {$ref: '#/components/responses/SuapIndisponivel'}
+  /v1/administradores/{matricula_alvo}:
+    delete:
+      tags: [Administração]
+      summary: Revogar administrador
+      description: >-
+        Somente administradores. As credenciais de quem solicita vão no corpo
+        da requisição. Um administrador não pode revogar a si mesmo.
+      parameters:
+        - name: matricula_alvo
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Matricula'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credenciais'
+            example: {matricula: '1000001', senha: senha-do-administrador}
+      responses:
+        '200':
+          description: Permissão revogada
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mensagem, matricula]
+                properties:
+                  mensagem: {type: string}
+                  matricula: {type: string}
+              example: {mensagem: Permissão de administrador revogada com sucesso., matricula: '1000002'}
+        '400':
+          description: Corpo ou credenciais inválidos, ou matrícula alvo inválida (`matricula_invalida`)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Erro'}
+        '401': {$ref: '#/components/responses/CredenciaisRecusadas'}
+        '403':
+          description: Quem solicita não é administrador (`acesso_negado`) ou tentou revogar a si mesmo (`auto_revogacao_proibida`)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Erro'}
+              example: {erro: auto_revogacao_proibida, mensagem: Um administrador não pode revogar a si mesmo.}
+        '404':
+          description: A matrícula alvo não é administradora (`administrador_nao_encontrado`)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Erro'}
+              example: {erro: administrador_nao_encontrado, mensagem: Administrador não encontrado.}
+        '429': {$ref: '#/components/responses/LimiteTentativas'}
+        '502': {$ref: '#/components/responses/FalhaSuap'}
+        '503': {$ref: '#/components/responses/SuapIndisponivel'}
+  /v1/administradores/catracas:
+    post:
+      tags: [Administração]
+      summary: Cadastrar catraca
+      description: >-
+        Somente administradores. O `id` numérico devolvido é o `catraca_id`
+        usado em `/v1/acessos/validar`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/Credenciais'
+                - type: object
+                  required: [nome, campus]
+                  properties:
+                    nome: {type: string, example: Portaria Guarabira}
+                    campus: {type: string, example: Guarabira}
+            example: {matricula: '1000001', senha: senha-do-administrador, nome: Portaria Guarabira, campus: Guarabira}
+      responses:
+        '201':
+          description: Catraca cadastrada
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [catraca]
+                properties:
+                  catraca: {$ref: '#/components/schemas/Catraca'}
+              example:
+                catraca: {id: 1, nome: Portaria Guarabira, campus: Guarabira}
+        '400':
+          description: >-
+            Corpo inválido (`corpo_invalido`), matrícula/senha inválidas
+            (`credenciais_invalidas`) ou nome/campus ausentes (`dados_invalidos`)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Erro'}
+              example: {erro: dados_invalidos, mensagem: Informe o nome e o campus da catraca.}
+        '401': {$ref: '#/components/responses/CredenciaisRecusadas'}
+        '403':
+          description: Quem solicita não é administrador ou o SUAP negou (`acesso_negado`)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Erro'}
+              example: {erro: acesso_negado, mensagem: Apenas administradores podem cadastrar catracas.}
+        '429': {$ref: '#/components/responses/LimiteTentativas'}
+        '503':
+          description: Falha ao autenticar no SUAP (`falha_suap`)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Erro'}
+              example: {erro: falha_suap, mensagem: Não foi possível autenticar no SUAP.}
+components:
+  schemas:
+    Matricula:
+      type: string
+      pattern: '^(?:[0-9]{7}|[0-9]{12})$'
+      description: 12 dígitos (aluno) ou 7 dígitos (servidor).
+      example: '202400000001'
+    Credenciais:
+      type: object
+      required: [matricula, senha]
+      properties:
+        matricula:
+          $ref: '#/components/schemas/Matricula'
+        senha:
+          type: string
+          format: password
+          example: senha-do-usuario
+    Usuario:
+      type: object
+      required: [matricula, nome, tipo]
+      properties:
+        matricula: {type: string, example: '202400000001'}
+        nome: {type: string, example: Nome do Aluno}
+        tipo: {type: string, enum: [aluno, servidor]}
+    Catraca:
+      type: object
+      required: [id, nome, campus]
+      properties:
+        id: {type: integer, example: 1}
+        nome: {type: string, example: Portaria Guarabira}
+        campus: {type: string, example: Guarabira}
+    RegistroHistorico:
+      type: object
+      properties:
+        horario: {type: string, format: date-time, nullable: true}
+        matricula: {type: string}
+        nome: {type: string}
+        tipo_usuario: {type: string, enum: [aluno, servidor], nullable: true}
+        campus: {type: string, nullable: true}
+        catraca: {type: string, nullable: true}
+        resultado: {type: string, enum: [Liberado, Negado]}
+    Paginacao:
+      type: object
+      properties:
+        pagina: {type: integer}
+        por_pagina: {type: integer}
+        total: {type: integer}
+        total_paginas: {type: integer}
+    Erro:
+      type: object
+      description: Formato padrão de erro.
+      required: [erro, mensagem]
+      properties:
+        erro: {type: string, description: Código do erro, example: credenciais_invalidas}
+        mensagem: {type: string}
+    ErroSuap:
+      description: Erro originado na consulta ao SUAP (`/v1/acessos/validar`).
+      allOf:
+        - $ref: '#/components/schemas/Erro'
+        - type: object
+          properties:
+            origem: {type: string, example: SUAP}
+            status_suap: {type: integer, nullable: true}
+            detalhes: {nullable: true}
+  responses:
+    CredenciaisRecusadas:
+      description: Matrícula ou senha recusada pelo SUAP (`credenciais_invalidas`)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Erro'}
+          example: {erro: credenciais_invalidas, mensagem: Matrícula ou senha inválida.}
+    LimiteTentativas:
+      description: Limite local de tentativas (`limite_tentativas`) ou limite de requisições do SUAP (`limite_requisicoes`)
+      headers:
+        Retry-After:
+          description: Segundos até poder tentar novamente (presente no limite local)
+          schema: {type: integer}
+        Cache-Control:
+          schema: {type: string, example: no-store}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Erro'}
+          examples:
+            limite_local:
+              value: {erro: limite_tentativas, mensagem: Muitas tentativas de login. Tente novamente mais tarde.}
+            limite_suap:
+              value: {erro: limite_requisicoes, mensagem: O SUAP recebeu muitas requisições. Tente novamente mais tarde.}
+    FalhaSuap:
+      description: Resposta inesperada do SUAP (`falha_suap`)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Erro'}
+          example: {erro: falha_suap, mensagem: Não foi possível concluir a validação no SUAP.}
+    SuapIndisponivel:
+      description: SUAP indisponível, timeout ou token de serviço expirado (`suap_indisponivel`)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Erro'}
+          example: {erro: suap_indisponivel, mensagem: Não foi possível comunicar com o SUAP. Tente novamente mais tarde.}
