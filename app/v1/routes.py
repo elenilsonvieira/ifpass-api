@@ -4,6 +4,7 @@ from flask import Blueprint, current_app, jsonify, request
 from app.services import catracaService, suap
 from app.services.historico import registrar_tentativa_acesso, listar_por_matricula
 from app.services import admin
+from app.v1.limite import verificar_limite_do_corpo
 
 bp = Blueprint("v1", __name__)
 
@@ -174,6 +175,12 @@ def validar_acesso():
 def consultar_historico():
     """Consulta o próprio histórico ou, para administradores, o de outro usuário."""
     corpo = request.get_json(silent=True)
+
+    # O limite vale antes de autenticar no SUAP e também para corpo inválido.
+    bloqueio = verificar_limite_do_corpo(request.remote_addr, corpo)
+    if bloqueio is not None:
+        return bloqueio
+
     if not isinstance(corpo, dict):
         return jsonify({"erro": "corpo_invalido", "mensagem": "Envie um objeto JSON."}), 400
 

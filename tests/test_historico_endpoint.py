@@ -1,5 +1,7 @@
 """Testes das regras de identificação e consulta do histórico de acessos."""
 
+from unittest.mock import Mock
+
 import pytest
 
 from app.services import admin, suap
@@ -129,3 +131,69 @@ def test_historico_paginado_do_mais_recente_para_o_mais_antigo(client, monkeypat
     assert primeira.json["paginacao"]["total"] == 5
     horarios = [item["horario"] for item in primeira.json["data"] + segunda.json["data"]]
     assert horarios == sorted(horarios, reverse=True)
+
+
+# LIMITE DE TENTATIVAS (mesmos limites das rotas de administrador: 5 por matrícula, 20 por IP)
+
+LIMITE_MATRICULA = 5
+LIMITE_IP = 20
+
+
+def configurar_limites(client):
+    limiter = client.application.extensions["login_limiter"]
+    limiter.limite_matricula = LIMITE_MATRICULA
+    limiter.limite_ip = LIMITE_IP
+
+
+@pytest.fixture
+def autenticar_recusado(monkeypatch):
+    """Toda autenticação no SUAP é recusada; conta quantas chegaram até lá."""
+    mock = Mock(side_effect=suap.SuapErro(
+        "autenticacao_recusada", "Recusado", status_suap=401
+    ))
+    monkeypatch.setattr(suap, "autenticar", mock)
+    return mock
+
+
+@pytest.mark.parametrize("extra", [{}, {"matricula_alvo": SERVIDOR}], ids=["proprio", "de_outro"])
+def test_limite_no_historico_bloqueia_antes_do_suap(client, autenticar_recusado, extra):
+    configurar_limites(client)
+    corpo = {"matricula": ALUNO, "senha": "senha-errada", **extra}
+
+    for _ in range(LIMITE_MATRICULA):
+        assert client.post(URL_HISTORICO, json=corpo).status_code == 401
+
+    resposta = client.post(URL_HISTORICO, json=corpo)
+
+    assert resposta.status_code == 429
+    assert resposta.json["erro"] == "limite_tentativas"
+    assert int(resposta.headers["Retry-After"]) >= 1
+    assert resposta.headers["Cache-Control"] == "no-store"
+    assert autenticar_recusado.call_count == LIMITE_MATRICULA  # a 6ª não chegou ao SUAP
+
+
+@pytest.mark.parametrize("corpo", ["texto", "[1, 2]", ""], ids=["texto", "lista", "vazio"])
+def test_corpo_invalido_no_historico_consome_o_limite_por_ip(client, autenticar_recusado, corpo):
+    configurar_limites(client)
+
+    for _ in range(LIMITE_IP):
+        assert client.post(URL_HISTORICO, data=corpo).status_code == 400
+
+    resposta = client.post(URL_HISTORICO, data=corpo)
+
+    assert resposta.status_code == 429
+    assert int(resposta.headers["Retry-After"]) >= 1
+    autenticar_recusado.assert_not_called()
+
+
+def test_limite_no_historico_bloqueia_ate_com_senha_correta(client, monkeypatch, autenticar_recusado):
+    configurar_limites(client)
+    for _ in range(LIMITE_MATRICULA):
+        client.post(URL_HISTORICO, json={"matricula": ALUNO, "senha": "senha-errada"})
+
+    # Mesmo que agora o SUAP aceitasse, o limite vem antes da autenticação.
+    monkeypatch.setattr(admin, "autenticar_usuario_suap", Mock(return_value={"matricula": ALUNO}))
+    resposta = client.post(URL_HISTORICO, json={"matricula": ALUNO, "senha": "senha-correta"})
+
+    assert resposta.status_code == 429
+    admin.autenticar_usuario_suap.assert_not_called()

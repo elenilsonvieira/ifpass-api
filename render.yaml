@@ -13,8 +13,6 @@ services:
         value: https://suap.ifpb.edu.br/api
       - key: SUAP_TIMEOUT_SEGUNDOS
         value: "10"
-      - key: CATRACAS_CADASTRADAS
-        value: CATRACA-01
       - key: SUAP_TOKEN
         sync: false
       - key: SUAP_REFRESH_TOKEN
