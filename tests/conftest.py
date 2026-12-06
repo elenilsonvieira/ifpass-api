@@ -9,6 +9,10 @@ from app.config import Config
 from app.db import get_db_connection, init_db
 
 
+# Catraca cadastrada antes de cada teste (a catraca agora é um id numérico no banco).
+CATRACA_TESTE = {"id": 1, "nome": "Portaria Guarabira", "campus": "Guarabira"}
+
+
 def _gerar_url_banco_teste():
     url_base = os.getenv("TEST_DATABASE_URL") or os.getenv("DATABASE_URL") or Config.DATABASE_URL
     parsed = urlparse(url_base)
@@ -36,6 +40,20 @@ def preparar_banco_teste():
     finally:
         conn.close()
 
+    # O banco de testes termina em "_test" e só serve para os testes. As tabelas
+    # são recriadas porque o init_db() não atualiza esquemas de versões antigas
+    # (ex.: catraca_id como TEXT), o que faria os testes falharem.
+    assert nome_banco_teste.endswith("_test")
+    conn = psycopg2.connect(url_teste)
+    conn.autocommit = True
+    try:
+        conn.cursor().execute(
+            "DROP TABLE IF EXISTS historico_acessos, limites_login, "
+            "administradores, catracas CASCADE"
+        )
+    finally:
+        conn.close()
+
     os.environ["DATABASE_URL"] = url_teste
     init_db()
     return url_teste
@@ -53,11 +71,25 @@ def limpar_tabelas_teste(preparar_banco_teste, monkeypatch):
     try:
         cursor = conn.cursor()
         cursor.execute(
-            "TRUNCATE TABLE historico_acessos, limites_login, administradores RESTART IDENTITY"
+            "TRUNCATE TABLE historico_acessos, limites_login, administradores, catracas "
+            "RESTART IDENTITY CASCADE"
         )
+        # Com o RESTART IDENTITY, a primeira catraca criada sempre recebe o id 1.
+        cursor.execute(
+            "INSERT INTO catracas (nome, campus) VALUES (%s, %s) RETURNING id",
+            (CATRACA_TESTE["nome"], CATRACA_TESTE["campus"]),
+        )
+        assert cursor.fetchone()["id"] == CATRACA_TESTE["id"]
         conn.commit()
     finally:
         conn.close()
+
+
+@pytest.fixture
+def catraca_teste():
+    """Dados da catraca cadastrada antes de cada teste (id 1)."""
+    return dict(CATRACA_TESTE)
+
 
 @pytest.fixture
 def client():

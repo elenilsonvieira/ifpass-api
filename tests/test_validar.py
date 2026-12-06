@@ -10,14 +10,14 @@ MATRICULA = "202312345601"
 MATRICULA_SERVIDOR = "1000001"
 TOKEN_SERVICO = "token-servico-de-teste"
 CURSO_GUARABIRA = "TECNOLOGIA EM SISTEMAS PARA INTERNET (CAMPUS GUARABIRA)"
-CORPO_VALIDO = {"matricula": MATRICULA, "catraca_id": "CATRACA-01"}
+CATRACA = "1"  # catraca cadastrada pelo conftest
+CORPO_VALIDO = {"matricula": MATRICULA, "catraca_id": CATRACA}
 
 
 class ConfigTeste(Config):
     TESTING = True
     SUAP_BASE_URL = "https://suap.exemplo.invalido/api"
     SUAP_TIMEOUT_SEGUNDOS = 1
-    CATRACAS_CADASTRADAS = {"CATRACA-01"}
 
 
 @pytest.fixture
@@ -136,9 +136,9 @@ def test_senha_enviada_e_ignorada_e_token_nao_vaza(cliente, suap_falso):
     assert all("senha-por-engano" not in str(c) for c in suap_falso["chamadas"])
 
 
-def test_catraca_aceita_minuscula_e_espacos(cliente, suap_falso):
+def test_catraca_aceita_espacos_nas_pontas(cliente, suap_falso):
     suap_falso["aluno"] = aluno()
-    r = validar(cliente, {**CORPO_VALIDO, "catraca_id": "  catraca-01 "})
+    r = validar(cliente, {**CORPO_VALIDO, "catraca_id": "  1 "})
     assert r.status_code == 200
     assert r.get_json() == {"autorizado": True}
 
@@ -186,8 +186,20 @@ def test_catraca_ausente(cliente, suap_falso, corpo):
     assert suap_falso["chamadas"] == []
 
 
-def test_catraca_nao_cadastrada(cliente, suap_falso):
-    r = validar(cliente, {**CORPO_VALIDO, "catraca_id": "CATRACA-99"})
+@pytest.mark.parametrize(
+    "catraca_id",
+    [
+        "99",          # id numérico que não existe no banco
+        "0",
+        "CATRACA-01",  # formato antigo: a catraca agora é um id numérico
+        "1.5",
+        "-1",
+        "１",          # dígito de outro alfabeto
+        "1; DROP TABLE catracas",
+    ],
+)
+def test_catraca_nao_cadastrada(cliente, suap_falso, catraca_id):
+    r = validar(cliente, {**CORPO_VALIDO, "catraca_id": catraca_id})
     assert r.status_code == 403
     assert r.get_json()["erro"] == "catraca_nao_cadastrada"
     assert suap_falso["chamadas"] == []
@@ -200,7 +212,7 @@ def test_ordem_das_validacoes(cliente, suap_falso):
     # Catraca ausente vem antes de catraca não cadastrada.
     r = validar(cliente, {"matricula": MATRICULA})
     assert r.get_json()["erro"] == "catraca_ausente"
-    r = validar(cliente, {"matricula": MATRICULA, "catraca_id": "CATRACA-99"})
+    r = validar(cliente, {"matricula": MATRICULA, "catraca_id": "99"})
     assert r.get_json()["erro"] == "catraca_nao_cadastrada"
     assert suap_falso["chamadas"] == []
 

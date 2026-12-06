@@ -7,7 +7,7 @@ URL = "/v1/acessos/validar"
 
 DADOS = {
     "matricula": "202310000000",
-    "catraca_id": "CATRACA-01",
+    "catraca_id": "1",  # catraca cadastrada pelo conftest
 }
 
 CURSO_GUARABIRA = (

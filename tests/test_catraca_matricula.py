@@ -17,7 +17,7 @@ from app.services.suap_token import SuapTokenManager, TokenServicoExpirado
 URL = "/v1/acessos/validar"
 ALUNO = "202410000001"
 SERVIDOR = "1000001"
-CATRACA = "CATRACA-01"
+CATRACA = "1"  # catraca cadastrada pelo conftest
 
 
 def gerar_token(segundos=3600, com_exp=True):
@@ -33,8 +33,10 @@ def criar_config(token):
         TESTING = True
         SUAP_BASE_URL = "https://suap.exemplo.invalido/api"
         SUAP_TIMEOUT_SEGUNDOS = 1
-        CATRACAS_CADASTRADAS = {CATRACA}
         SUAP_TOKEN = token
+        # Não herda o refresh do .env: o teste não pode tentar renovar o token.
+        SUAP_REFRESH_TOKEN = ""
+        SUAP_REFRESH_URL = ""
 
     return ConfigTeste
 
@@ -186,7 +188,7 @@ def test_catraca_ausente(cliente, suap_falso):
 
 
 def test_catraca_nao_cadastrada(cliente, suap_falso):
-    r = cliente.post(URL, json=corpo(catraca_id="CATRACA-99"))
+    r = cliente.post(URL, json=corpo(catraca_id="99"))
     assert r.status_code == 403
     assert r.get_json()["erro"] == "catraca_nao_cadastrada"
 
@@ -325,8 +327,9 @@ def test_historico_permitido(cliente, suap_falso, matricula):
     linhas = ler_historico()
     assert len(linhas) == 1
     assert linhas[0]["matricula"] == matricula
-    assert linhas[0]["catraca_id"] == CATRACA
-    assert linhas[0]["resultado"] == "Permitido"
+    assert linhas[0]["catraca_id"] == 1
+    assert linhas[0]["campus"] == "Guarabira"
+    assert linhas[0]["resultado"] == "Liberado"
     assert linhas[0]["detalhes_erro"] is None
 
 
@@ -353,7 +356,7 @@ def test_historico_erro(cliente, monkeypatch, matricula):
     linhas = ler_historico()
     assert len(linhas) == 1
     assert linhas[0]["matricula"] == matricula
-    assert linhas[0]["resultado"] == "Erro"
+    assert linhas[0]["resultado"] == "Negado"
     assert linhas[0]["detalhes_erro"] == "suap_indisponivel"
 
 
@@ -362,5 +365,5 @@ def test_historico_erro_de_token_de_servico():
     cliente.post(URL, json=corpo(SERVIDOR))
     linhas = ler_historico()
     assert len(linhas) == 1
-    assert linhas[0]["resultado"] == "Erro"
+    assert linhas[0]["resultado"] == "Negado"
     assert linhas[0]["detalhes_erro"] == "token_servico_expirado"
