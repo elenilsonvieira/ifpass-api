@@ -3,7 +3,7 @@
 
 from app.db import get_db_connection
 
-from app.model.catraca import Catraca
+from app.models.catraca import Catraca
 
 def is_catraca_cadastrada(catraca_id: str) -> bool:
     if not isinstance(catraca_id, str):

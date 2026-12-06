@@ -111,3 +111,24 @@ O `render.yaml` configura o serviço e declara `SUAP_TOKEN`, `SUAP_REFRESH_TOKEN
 4. Teste `GET https://<servico>.onrender.com/v1/status` e depois os endpoints em ambiente autorizado.
 
 **A publicação e o teste com o aplicativo dependem da validação prévia da equipe responsável pela catraca.** Não considerar o fluxo liberado para produção antes dessa aprovação.
+
+## Estrutura do projeto
+
+```text
+app/
+  __init__.py        create_app(): monta a aplicação e registra os blueprints
+  config.py          configuração lida das variáveis de ambiente
+  db/                connection.py (conexão) e schema.py (criação das tabelas)
+  models/            classes de dados (catraca.py)
+  services/          regras de negócio, sem Flask (suap, suap_token, auth, admin,
+                     catraca, historico, login_limit)
+  v1/                camada HTTP da API: um módulo por recurso
+    status.py, acessos.py (validar e histórico), administradores.py,
+    catracas.py, auth.py, além de limite.py (limite de tentativas) e
+    decoradores.py (exigir_administrador)
+tests/               espelha app/: v1/ (rotas) e services/ (regras); conftest.py na raiz
+docs/                documentação da API (openapi.yaml)
+run.py               inicia o servidor de desenvolvimento
+render.yaml          publicação no Render
+docker-compose.yml   PostgreSQL local
+```

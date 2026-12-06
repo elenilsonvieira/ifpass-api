@@ -3,7 +3,6 @@ from flask import Flask, jsonify
 from app.config import Config
 from app.db import init_db
 from app.services.login_limit import LoginLimiter
-from app.v1.admin_routes import bp as admin_bp
 from werkzeug.exceptions import HTTPException
 
 
@@ -19,8 +18,10 @@ def create_app(config_class=Config):
         app.config["LOGIN_JANELA_SEGUNDOS"],
     )
 
-    from app.v1.routes import bp as v1_bp
-    from app.v1.auth_routes import bp as auth_bp
+    # Importar os módulos de rotas as registra nos blueprints.
+    from app.v1 import acessos, administradores, catracas, status  # noqa: F401
+    from app.v1 import administradores_bp as admin_bp, v1_bp
+    from app.v1.auth import bp as auth_bp
 
     app.register_blueprint(v1_bp, url_prefix="/v1")
     app.register_blueprint(auth_bp, url_prefix="/v1/auth")
