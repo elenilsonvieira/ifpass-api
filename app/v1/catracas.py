@@ -1,85 +1,15 @@
-"""Rotas protegidas para gerenciamento de administradores."""
+"""Rota protegida para cadastro de catracas (sob /v1/administradores)."""
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import current_app, jsonify, request
 
-from app.services import admin
+from app.models.catraca import Catraca
+from app.services import suap
+from app.services.catraca import cadastrar_catraca
+from app.v1 import administradores_bp
 from app.v1.limite import verificar_limite_do_corpo
 
-from app.services import suap
-from app.model.catraca import Catraca
-from app.services.catracaService import cadastrar_catraca
 
-bp = Blueprint("admin", __name__)
-
-
-@bp.post("")
-def criar_administrador():
-    corpo = request.get_json(silent=True)
-    bloqueio = verificar_limite_do_corpo(request.remote_addr, corpo)
-    if bloqueio is not None:
-        return bloqueio
-
-    if not isinstance(corpo, dict):
-        return jsonify({
-            "erro": "corpo_invalido",
-            "mensagem": "Envie um objeto JSON.",
-        }), 400
-
-    matricula = corpo.get("matricula")
-    senha = corpo.get("senha")
-    nova_matricula = corpo.get("nova_matricula") or corpo.get("matricula_alvo")
-
-    try:
-        criado = admin.cadastrar_administrador(
-            matricula,
-            senha,
-            nova_matricula,
-            current_app.config,
-        )
-    except admin.ErroAdmin as erro:
-        return jsonify({
-            "erro": erro.codigo,
-            "mensagem": erro.mensagem,
-        }), erro.status_http
-
-    return jsonify({"administrador": criado}), 201
-
-
-@bp.delete("/<matricula_alvo>")
-def remover_administrador(matricula_alvo):
-    corpo = request.get_json(silent=True)
-    bloqueio = verificar_limite_do_corpo(request.remote_addr, corpo)
-    if bloqueio is not None:
-        return bloqueio
-
-    if not isinstance(corpo, dict):
-        return jsonify({
-            "erro": "corpo_invalido",
-            "mensagem": "Envie um objeto JSON.",
-        }), 400
-
-    matricula = corpo.get("matricula")
-    senha = corpo.get("senha")
-
-    try:
-        admin.revogar_administrador(
-            matricula,
-            senha,
-            matricula_alvo,
-            current_app.config,
-        )
-    except admin.ErroAdmin as erro:
-        return jsonify({
-            "erro": erro.codigo,
-            "mensagem": erro.mensagem,
-        }), erro.status_http
-
-    return jsonify({
-        "mensagem": "Permissão de administrador revogada com sucesso.",
-        "matricula": matricula_alvo,
-    }), 200
-    
-@bp.post("/catracas")
+@administradores_bp.post("/catracas")
 def criar_catraca():
     corpo = request.get_json(silent=True)
 

@@ -7,7 +7,8 @@ import pytest
 from app import create_app
 from app.config import Config
 from app.services import suap
-from app.services.admin import eh_administrador, exigir_administrador
+from app.services.admin import eh_administrador
+from app.v1.decoradores import exigir_administrador
 
 
 ADMIN_INICIAL = "1000001"

@@ -1,21 +1,17 @@
+"""Rotas de acessos: validação na catraca e consulta do histórico."""
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import current_app, jsonify, request
 
-from app.services import catracaService, suap
+from app.services import admin, suap
+from app.services import catraca as catraca_service
 from app.services.historico import registrar_tentativa_acesso, listar_por_matricula
-from app.services import admin
+from app.v1 import v1_bp
 from app.v1.limite import verificar_limite_do_corpo
-
-bp = Blueprint("v1", __name__)
 
 
 _TAMANHOS_MATRICULA_VALIDOS = {7, 12}
 
 
-
-@bp.get("/status")
-def status():
-    return jsonify({"status": "ok"}), 200
 
 def _ler_catraca_id():
     """Extrai e normaliza o identificador da catraca do corpo da requisição."""
@@ -70,7 +66,7 @@ def _decidir_acesso():
         }, 400
 
     #verifica se catraca existe no banco de dados
-    if not catracaService.is_catraca_cadastrada(catraca_id):
+    if not catraca_service.is_catraca_cadastrada(catraca_id):
         return {
             "erro": "catraca_nao_cadastrada",
             "mensagem": "A catraca informada não está cadastrada."
@@ -123,7 +119,7 @@ def _decidir_acesso():
     }, 200
 
 
-@bp.post("/acessos/validar")
+@v1_bp.post("/acessos/validar")
 def validar_acesso():
 
    
@@ -138,7 +134,7 @@ def validar_acesso():
     campus = None
     catraca_pk = None
     if catraca_id and catraca_id.isascii() and catraca_id.isdigit():
-        catraca_cadastrada = catracaService.buscar_por_id(int(catraca_id))
+        catraca_cadastrada = catraca_service.buscar_por_id(int(catraca_id))
         if catraca_cadastrada is not None:
             catraca_nome = catraca_cadastrada.nome
             campus = catraca_cadastrada.campus
@@ -171,7 +167,7 @@ def validar_acesso():
     return jsonify(corpo), codigo
 
 
-@bp.post("/acessos/historico")
+@v1_bp.post("/acessos/historico")
 def consultar_historico():
     """Consulta o próprio histórico ou, para administradores, o de outro usuário."""
     corpo = request.get_json(silent=True)

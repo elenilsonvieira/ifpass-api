@@ -8,7 +8,7 @@ import pytest
 
 from app.db import get_db_connection
 from app.services import suap
-from app.services.catracaService import buscar_por_id
+from app.services.catraca import buscar_por_id
 
 URL = "/v1/administradores/catracas"
 URL_VALIDAR = "/v1/acessos/validar"
