@@ -197,3 +197,131 @@ def test_limite_no_historico_bloqueia_ate_com_senha_correta(client, monkeypatch,
 
     assert resposta.status_code == 429
     admin.autenticar_usuario_suap.assert_not_called()
+
+
+
+
+
+
+
+# FILTROS POR PERÍODO E RESULTADO
+
+
+def _inserir_acesso_datado(matricula, data_hora_iso, resultado):
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                INSERT INTO historico_acessos
+                    (matricula, data_hora, resultado, catraca, campus, tipo_usuario)
+                VALUES (%s, %s, %s, %s, %s, %s)
+            """, (
+                matricula,
+                data_hora_iso,
+                resultado,
+                "Entrada principal",
+                "Campus Guarabira",
+                "aluno" if len(matricula) == 12 else "servidor",
+            ))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("filtro,esperado", [
+    ("liberado", "Liberado"),
+    ("Liberado", "Liberado"),
+    ("negado", "Negado"),
+    ("NEGADO", "Negado"),
+])
+def test_filtro_por_resultado_isolado(client, monkeypatch, filtro, esperado):
+    _inserir_acesso_datado(ALUNO, "2026-12-01T10:00:00", "Liberado")
+    _inserir_acesso_datado(ALUNO, "2026-12-02T10:00:00", "Negado")
+    _inserir_acesso_datado(ALUNO, "2026-12-03T10:00:00", "Liberado")
+
+    monkeypatch.setattr(admin, "autenticar_usuario_suap", lambda *args: {"matricula": ALUNO})
+    monkeypatch.setattr(suap, "obter_token_servico", lambda config: "token-servico")
+    monkeypatch.setattr(suap, "buscar_aluno", lambda *args: {"nome": "Aluno"})
+
+    resposta = client.post(
+        f"{URL_HISTORICO}?resultado={filtro}",
+        json={"matricula": ALUNO, "senha": "senha"},
+    )
+
+    assert resposta.status_code == 200
+    dados = resposta.json["data"]
+    assert len(dados) == (2 if esperado == "Liberado" else 1)
+    assert all(item["resultado"] == esperado for item in dados)
+    assert resposta.json["paginacao"]["total"] == len(dados)
+
+
+def test_filtro_por_periodo_isolado(client, monkeypatch):
+    _inserir_acesso_datado(ALUNO, "2026-12-01T08:00:00", "Liberado")
+    _inserir_acesso_datado(ALUNO, "2026-12-05T14:30:00", "Negado")
+    _inserir_acesso_datado(ALUNO, "2026-12-10T18:00:00", "Liberado")
+
+    monkeypatch.setattr(admin, "autenticar_usuario_suap", lambda *args: {"matricula": ALUNO})
+    monkeypatch.setattr(suap, "obter_token_servico", lambda config: "token-servico")
+    monkeypatch.setattr(suap, "buscar_aluno", lambda *args: {"nome": "Aluno"})
+
+    resposta = client.post(
+        f"{URL_HISTORICO}?data_inicial=2026-12-02&data_final=2026-12-09",
+        json={"matricula": ALUNO, "senha": "senha"},
+    )
+
+    assert resposta.status_code == 200
+    dados = resposta.json["data"]
+    assert len(dados) == 1
+    assert dados[0]["horario"].startswith("2026-12-05")
+    assert resposta.json["paginacao"]["total"] == 1
+
+
+def test_filtros_periodo_e_resultado_combinados_com_paginacao(client, monkeypatch):
+    _inserir_acesso_datado(ALUNO, "2026-12-01T09:00:00", "Liberado")
+    _inserir_acesso_datado(ALUNO, "2026-12-05T09:00:00", "Liberado")
+    _inserir_acesso_datado(ALUNO, "2026-12-06T09:00:00", "Negado")
+    _inserir_acesso_datado(ALUNO, "2026-12-07T09:00:00", "Liberado")
+    _inserir_acesso_datado(ALUNO, "2026-12-12T09:00:00", "Liberado")
+
+    monkeypatch.setattr(admin, "autenticar_usuario_suap", lambda *args: {"matricula": ALUNO})
+    monkeypatch.setattr(suap, "obter_token_servico", lambda config: "token-servico")
+    monkeypatch.setattr(suap, "buscar_aluno", lambda *args: {"nome": "Aluno"})
+
+    resposta = client.post(
+        f"{URL_HISTORICO}?data_inicial=2026-12-04&data_final=2026-12-10&resultado=liberado&pagina=1&por_pagina=1",
+        json={"matricula": ALUNO, "senha": "senha"},
+    )
+
+    assert resposta.status_code == 200
+    assert len(resposta.json["data"]) == 1
+    assert resposta.json["data"][0]["horario"].startswith("2026-12-07")
+    assert resposta.json["paginacao"]["total"] == 2
+    assert resposta.json["paginacao"]["total_paginas"] == 2
+
+
+@pytest.mark.parametrize("query", [
+    "resultado=talvez",
+    "data_inicial=data-invalida",
+    "data_final=2026-99-99",
+    "data_inicial=2026-12-10&data_final=2026-12-01",
+])
+def test_filtros_invalidos_retornam_400(client, monkeypatch, query):
+    monkeypatch.setattr(admin, "autenticar_usuario_suap", lambda *args: {"matricula": ALUNO})
+    resposta = client.post(
+        f"{URL_HISTORICO}?{query}",
+        json={"matricula": ALUNO, "senha": "senha"},
+    )
+    assert resposta.status_code == 400
+    assert resposta.json["erro"] == "filtro_invalido"
+
+
+def test_nao_administrador_continua_recebendo_403_com_filtros(client, monkeypatch):
+    def nao_admin(*args):
+        raise admin.ErroAdmin("acesso_negado", "Acesso restrito a administradores.", 403)
+
+    monkeypatch.setattr(admin, "verificar_administrador", nao_admin)
+    resposta = client.post(
+        f"{URL_HISTORICO}?resultado=liberado&data_inicial=2026-12-01",
+        json={"matricula": ALUNO, "senha": "senha", "matricula_alvo": SERVIDOR},
+    )
+    assert resposta.status_code == 403

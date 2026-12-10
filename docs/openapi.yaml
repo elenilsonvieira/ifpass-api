@@ -174,9 +174,11 @@ paths:
       summary: Consultar histórico de acessos
       description: >-
         Autentica a pessoa no SUAP e devolve o próprio histórico, do mais
-        recente ao mais antigo. Um administrador pode informar `matricula_alvo`
-        para consultar outra matrícula. Os nomes são consultados no SUAP a cada
-        requisição e não são gravados. Sujeito ao limite de tentativas.
+        recente ao mais antigo, com paginação e filtros opcionais por período
+        (`data_inicial`, `data_final`) e `resultado`. Um administrador pode
+        informar `matricula_alvo` para consultar outra matrícula. Os nomes são
+        consultados no SUAP a cada requisição e não são gravados. Sujeito ao
+        limite de tentativas.
       parameters:
         - name: pagina
           in: query
@@ -184,6 +186,18 @@ paths:
         - name: por_pagina
           in: query
           schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - name: data_inicial
+          in: query
+          description: Data ou data/hora inicial do filtro (`YYYY-MM-DD` ou ISO 8601).
+          schema: {type: string, example: '2026-12-01'}
+        - name: data_final
+          in: query
+          description: Data ou data/hora final do filtro (`YYYY-MM-DD` ou ISO 8601).
+          schema: {type: string, example: '2026-12-10'}
+        - name: resultado
+          in: query
+          description: Filtra pelo resultado do acesso (`liberado` ou `negado`).
+          schema: {type: string, enum: [liberado, negado]}
       requestBody:
         required: true
         content:
@@ -197,6 +211,16 @@ paths:
                       allOf:
                         - $ref: '#/components/schemas/Matricula'
                       description: Somente administradores. Matrícula cujo histórico será consultado.
+                    data_inicial:
+                      type: string
+                      description: Alternativa via JSON para data/hora inicial (`YYYY-MM-DD` ou ISO 8601).
+                    data_final:
+                      type: string
+                      description: Alternativa via JSON para data/hora final (`YYYY-MM-DD` ou ISO 8601).
+                    resultado:
+                      type: string
+                      enum: [liberado, negado]
+                      description: Alternativa via JSON para filtrar por `liberado` ou `negado`.
             example: {matricula: '202400000001', senha: senha-do-usuario}
       responses:
         '200':
@@ -224,8 +248,8 @@ paths:
         '400':
           description: >-
             Corpo ou credenciais inválidos, `matricula_alvo` inválida
-            (`matricula_invalida`) ou paginação fora do intervalo
-            (`paginacao_invalida`)
+            (`matricula_invalida`), paginação fora do intervalo
+            (`paginacao_invalida`) ou filtro inválido (`filtro_invalido`)
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Erro'}
