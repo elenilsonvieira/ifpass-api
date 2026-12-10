@@ -1,5 +1,5 @@
 """Rotas de acessos: validação na catraca e consulta do histórico."""
-
+from datetime import date, datetime, time
 from flask import current_app, jsonify, request
 
 from app.services import admin, suap
@@ -206,7 +206,19 @@ def consultar_historico():
     except (TypeError, ValueError):
         return jsonify({"erro": "paginacao_invalida", "mensagem": "Use pagina >= 1 e por_pagina entre 1 e 100."}), 400
 
-    registros, total = listar_por_matricula(alvo, pagina, por_pagina)
+    try:
+        data_inicial, data_final, resultado_filtro = _ler_filtros_historico(corpo)
+    except ValueError as erro:
+        return jsonify({"erro": "filtro_invalido", "mensagem": str(erro)}), 400
+
+    registros, total = listar_por_matricula(
+        alvo,
+        pagina,
+        por_pagina,
+        data_inicial=data_inicial,
+        data_final=data_final,
+        resultado=resultado_filtro,
+    )
 
     # O nome é consultado no SUAP com o token de serviço e nunca persistido.
     nomes = {}
@@ -254,3 +266,48 @@ def auth_matricula_valida(matricula):
         and matricula.isascii()
         and matricula.isdigit()
     )
+
+
+
+def _parse_data_filtro(valor, fim_do_dia: bool = False):
+    if valor is None:
+        return None
+    if not isinstance(valor, str) or not valor.strip():
+        raise ValueError("Informe a data no formato YYYY-MM-DD ou ISO 8601.")
+    texto = valor.strip()
+    if len(texto) == 10:
+        dia = date.fromisoformat(texto)
+        return datetime.combine(dia, time.max if fim_do_dia else time.min)
+    dt = datetime.fromisoformat(texto)
+    if dt.tzinfo is not None:
+        dt = dt.astimezone().replace(tzinfo=None)
+    return dt
+
+
+def _ler_filtros_historico(corpo: dict):
+    raw_inicio = request.args.get("data_inicial") if "data_inicial" in request.args else corpo.get("data_inicial")
+    raw_fim = request.args.get("data_final") if "data_final" in request.args else corpo.get("data_final")
+    raw_resultado = request.args.get("resultado") if "resultado" in request.args else corpo.get("resultado")
+
+    try:
+        data_inicial = _parse_data_filtro(raw_inicio, fim_do_dia=False)
+        data_final = _parse_data_filtro(raw_fim, fim_do_dia=True)
+    except ValueError as erro:
+        raise ValueError("Use data_inicial e data_final válidas no formato YYYY-MM-DD ou ISO 8601.") from erro
+
+    if data_inicial is not None and data_final is not None and data_inicial > data_final:
+        raise ValueError("data_inicial não pode ser maior que data_final.")
+
+    resultado = None
+    if raw_resultado is not None:
+        if not isinstance(raw_resultado, str) or not raw_resultado.strip():
+            raise ValueError("O filtro resultado deve ser 'liberado' ou 'negado'.")
+        normalizado = raw_resultado.strip().casefold()
+        if normalizado == "liberado":
+            resultado = "Liberado"
+        elif normalizado == "negado":
+            resultado = "Negado"
+        else:
+            raise ValueError("O filtro resultado deve ser 'liberado' ou 'negado'.")
+
+    return data_inicial, data_final, resultado

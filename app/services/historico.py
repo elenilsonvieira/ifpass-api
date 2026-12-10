@@ -46,24 +46,48 @@ def registrar_tentativa_acesso(
         if conn is not None:
             conn.close()
 
-def listar_por_matricula(matricula: str, pagina: int = 1, por_pagina: int = 20):
-    """Retorna o histórico paginado, do registro mais recente ao mais antigo."""
+def listar_por_matricula(
+    matricula: str,
+    pagina: int = 1,
+    por_pagina: int = 20,
+    data_inicial: datetime = None,
+    data_final: datetime = None,
+    resultado: str = None,
+):
+    """Retorna o histórico paginado e filtrado, do registro mais recente ao mais antigo."""
     offset = (pagina - 1) * por_pagina
+    condicoes = ["matricula = %s"]
+    parametros = [matricula]
+
+    if data_inicial is not None:
+        condicoes.append("data_hora >= %s")
+        parametros.append(data_inicial)
+
+    if data_final is not None:
+        condicoes.append("data_hora <= %s")
+        parametros.append(data_final)
+
+    if resultado is not None:
+        condicoes.append("resultado = %s")
+        parametros.append(resultado)
+
+    clausula_where = " AND ".join(condicoes)
+
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
-            cursor.execute("""
+            cursor.execute(f"""
                 SELECT data_hora, matricula, tipo_usuario, campus, catraca, resultado
                 FROM historico_acessos
-                WHERE matricula = %s
+                WHERE {clausula_where}
                 ORDER BY data_hora DESC, id DESC
                 LIMIT %s OFFSET %s
-            """, (matricula, por_pagina, offset))
+            """, (*parametros, por_pagina, offset))
             registros = cursor.fetchall()
 
             cursor.execute(
-                "SELECT COUNT(*) AS total FROM historico_acessos WHERE matricula = %s",
-                (matricula,),
+                f"SELECT COUNT(*) AS total FROM historico_acessos WHERE {clausula_where}",
+                tuple(parametros),
             )
             total = cursor.fetchone()["total"]
 
