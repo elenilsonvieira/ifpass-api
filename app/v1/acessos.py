@@ -47,6 +47,15 @@ def _ler_matricula():
 
     return None
 
+def _ler_chave_acesso_catraca() -> str | None:
+    """Extrai a chave de acesso do cabeçalho HTTP."""
+
+    chave = request.headers.get("X-Chave-Acesso-Catraca")
+
+    if isinstance(chave, str) and chave.strip():
+        return chave
+
+    return None
 
 def _decidir_acesso():
     """Decide o resultado final e devolve (corpo, status)."""
@@ -64,6 +73,8 @@ def _decidir_acesso():
             "erro": "catraca_ausente",
             "mensagem": "O identificador da catraca deve ser informado."
         }, 400
+        
+    chave_acesso_catraca = _ler_chave_acesso_catraca()
 
     #verifica se catraca existe no banco de dados
     if not catraca_service.is_catraca_cadastrada(catraca_id):
@@ -122,7 +133,21 @@ def _decidir_acesso():
 @v1_bp.post("/acessos/validar")
 def validar_acesso():
 
-   
+    chave_acesso_catraca = _ler_chave_acesso_catraca()
+
+    if chave_acesso_catraca is None:
+        return jsonify({
+            "erro": "chave_acesso_catraca_ausente",
+            "mensagem": "A chave de acesso da catraca deve ser informada."
+        }), 401
+
+    if not catraca_service.is_chave_acesso_catraca_valida(
+        chave_acesso_catraca
+    ):
+        return jsonify({
+            "erro": "chave_acesso_catraca_invalida",
+            "mensagem": "A chave de acesso da catraca é inválida."
+        }), 403
 
     corpo, codigo = _decidir_acesso()
     matricula = _ler_matricula()
@@ -133,26 +158,37 @@ def validar_acesso():
     catraca_nome = catraca_id
     campus = None
     catraca_pk = None
+
     if catraca_id and catraca_id.isascii() and catraca_id.isdigit():
-        catraca_cadastrada = catraca_service.buscar_por_id(int(catraca_id))
+        catraca_cadastrada = catraca_service.buscar_por_id(
+            int(catraca_id)
+        )
+
         if catraca_cadastrada is not None:
             catraca_nome = catraca_cadastrada.nome
             campus = catraca_cadastrada.campus
             catraca_pk = str(catraca_cadastrada.id)
 
     corpo_requisicao = request.get_json(silent=True)
+
     matricula_informada = (
         corpo_requisicao.get("matricula")
         if isinstance(corpo_requisicao, dict)
         and isinstance(corpo_requisicao.get("matricula"), str)
         else None
     )
+
     tipo_usuario = (
         "aluno" if matricula and len(matricula) == 12
         else "servidor" if matricula and len(matricula) == 7
         else None
     )
-    resultado = "Liberado" if codigo == 200 and corpo.get("autorizado") is True else "Negado"
+
+    resultado = (
+        "Liberado"
+        if codigo == 200 and corpo.get("autorizado") is True
+        else "Negado"
+    )
 
     registrar_tentativa_acesso(
         matricula_informada,

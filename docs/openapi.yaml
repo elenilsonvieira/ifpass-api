@@ -96,10 +96,25 @@ paths:
       tags: [Acessos]
       summary: Validar acesso na catraca sem senha
       description: >-
-        Recebe somente matrícula e identificador da catraca. Usa o token de
-        serviço da API para consultar aluno (12 dígitos) ou servidor (7 dígitos).
-        Não exige senha, não exige autenticação e não aplica restrição ao Campus
-        Guarabira. Toda tentativa é registrada no histórico.
+        Recebe matrícula e identificador da catraca no corpo da requisição.
+        Exige a chave de acesso da catraca no cabeçalho HTTP
+        X-Chave-Acesso-Catraca, validada pela variável de ambiente
+        CHAVE_ACESSO_CATRACA. Usa o token de serviço da API para consultar
+        aluno (12 dígitos) ou servidor (7 dígitos).
+        Não exige senha pessoal e não aplica restrição ao Campus Guarabira.
+        Somente tentativas com chave de acesso válida são registradas
+        no histórico.
+
+      parameters:
+        - name: X-Chave-Acesso-Catraca
+          in: header
+          required: true
+          description: Chave de acesso utilizada para autenticar a catraca.
+          schema:
+            type: string
+            minLength: 1
+          example: chave123
+
       requestBody:
         required: true
         content:
@@ -117,7 +132,10 @@ paths:
                     Id numérico da catraca (campo `id` da resposta de
                     `POST /v1/administradores/catracas`), enviado como texto.
                   example: '1'
-            example: {matricula: '202400000001', catraca_id: '1'}
+            example:
+              matricula: '202400000001'
+              catraca_id: '1'
+
       responses:
         '200':
           description: Consulta concluída; autorizado indica a situação do vínculo
@@ -129,37 +147,79 @@ paths:
                 properties:
                   autorizado: {type: boolean}
               examples:
-                permitido: {value: {autorizado: true}}
-                negado: {value: {autorizado: false}}
+                permitido:
+                  value: {autorizado: true}
+                negado:
+                  value: {autorizado: false}
+
         '400':
-          description: JSON, matrícula ou identificador da catraca inválido/ausente (`matricula_invalida`, `catraca_ausente`)
+          description: >-
+            Matrícula inválida, identificador da catraca ausente ou
+            chave de acesso ausente ou vazia.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Erro'}
-              example: {erro: matricula_invalida, mensagem: A matrícula deve conter 12 dígitos (aluno) ou 7 dígitos (servidor).}
+              examples:
+                matricula_invalida:
+                  value:
+                    erro: matricula_invalida
+                    mensagem: A matrícula deve conter 12 dígitos (aluno) ou 7 dígitos (servidor).
+                catraca_ausente:
+                  value:
+                    erro: catraca_ausente
+                    mensagem: O identificador da catraca deve ser informado.
+                chave_acesso_catraca_ausente:
+                  value:
+                    erro: chave_acesso_catraca_ausente
+                    mensagem: A chave de acesso da catraca deve ser informada.
+
         '401':
           description: O SUAP recusou o token de serviço
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ErroSuap'}
+
         '403':
-          description: Catraca não cadastrada (`catraca_nao_cadastrada`) ou operação proibida pelo SUAP
+          description: >-
+            Chave de acesso inválida, catraca não cadastrada
+            ou operação proibida pelo SUAP.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Erro'}
-              example: {erro: catraca_nao_cadastrada, mensagem: A catraca informada não está cadastrada.}
+              examples:
+                chave_acesso_catraca_invalida:
+                  value:
+                    erro: chave_acesso_catraca_invalida
+                    mensagem: A chave de acesso da catraca é inválida.
+                catraca_nao_cadastrada:
+                  value:
+                    erro: catraca_nao_cadastrada
+                    mensagem: A catraca informada não está cadastrada.
+
         '429':
           description: SUAP limitou a quantidade de requisições
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ErroSuap'}
-              example: {erro: limite_requisicoes, mensagem: O SUAP recebeu muitas requisições. Tente novamente mais tarde., origem: SUAP, status_suap: 429, detalhes: null}
+              example:
+                erro: limite_requisicoes
+                mensagem: O SUAP recebeu muitas requisições. Tente novamente mais tarde.
+                origem: SUAP
+                status_suap: 429
+                detalhes: null
+
         '502':
           description: Resposta inesperada do SUAP
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ErroSuap'}
-              example: {erro: resposta_invalida, mensagem: O SUAP retornou um formato de consulta inválido., origem: SUAP, status_suap: null, detalhes: null}
+              example:
+                erro: resposta_invalida
+                mensagem: O SUAP retornou um formato de consulta inválido.
+                origem: SUAP
+                status_suap: null
+                detalhes: null
+
         '503':
           description: >-
             SUAP indisponível, timeout ou token de serviço expirado sem refresh
@@ -167,7 +227,12 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ErroSuap'}
-              example: {erro: token_servico_expirado, mensagem: O access token expirou e não foi possível renová-lo., origem: SUAP, status_suap: null, detalhes: null}
+              example:
+                erro: token_servico_expirado
+                mensagem: O access token expirou e não foi possível renová-lo.
+                origem: SUAP
+                status_suap: null
+                detalhes: null
   /v1/acessos/historico:
     post:
       tags: [Acessos]
