@@ -102,6 +102,18 @@ Fluxo para a demonstração:
      -d '{"matricula":"<MATRICULA>","senha":"<SENHA>"}'
    ```
 
+## Coleção Postman
+
+A coleção [IFPASS API — v1](docs/ifpass-api.postman_collection.json) contém requisições para todos os endpoints: status, login, cadastro de catraca, validação de acesso, histórico próprio e de terceiros, cadastro e revogação de administradores.
+
+1. No Postman, selecione **Import** e importe `docs/ifpass-api.postman_collection.json` (formato Collection v2.1).
+2. Crie e selecione um ambiente local. Configure `base_url` (padrão da coleção: `http://127.0.0.1:5000`), `matricula`, `senha` e `chave_acesso_catraca`. Mantenha matrícula, senha e chave apenas nos valores locais; não compartilhe nem exporte um ambiente com segredos.
+3. Execute **Status > Verificar disponibilidade** e depois **Autenticação > Login**. Use credenciais de administrador nas rotas administrativas.
+4. Em **Catracas > Cadastrar catraca**, ajuste `nome_catraca` e `campus`. Copie o `catraca.id` retornado para `catraca_id`. Em **Acessos > Validar acesso**, a chave será enviada no cabeçalho `X-Chave-Acesso-Catraca`, sem senha pessoal.
+5. Em **Histórico**, use `pagina` e `por_pagina` e, se necessário, habilite os filtros `data_inicial`, `data_final` e `resultado` na aba Params. Para consultar terceiros ou revogar um administrador, preencha `matricula_alvo`; para cadastrar um administrador, preencha `nova_matricula`.
+
+As variáveis de credenciais, chave e matrículas são exportadas vazias. O login não gera um token para as demais requisições: as rotas de histórico e administração recebem matrícula e senha no JSON, e a validação usa a chave da catraca. Os testes do Postman verificam os cenários de sucesso (HTTP 200 ou 201 e respostas JSON). Execute as operações individualmente em ambiente de teste: cadastros, revogações e validações alteram dados, e chamadas autenticadas estão sujeitas aos limites de tentativas da API.
+
 ## Endpoints
 
 | Método | Rota | Finalidade |
@@ -182,7 +194,7 @@ Resposta `200`:
 Erros:
 
 - `400 matricula_invalida` ou `catraca_ausente` (matrícula fora do padrão, ou `catraca_id` ausente/não textual);
-- `400 chave_acesso_catraca_ausente` (cabeçalho ausente, vazio ou composto apenas por espaços);
+- `401 chave_acesso_catraca_ausente` (cabeçalho ausente, vazio ou composto apenas por espaços);
 - `403 chave_acesso_catraca_invalida` (chave diferente da configurada ou chave do servidor não configurada);
 - `403 catraca_nao_cadastrada` (ou `403` repassado do SUAP);
 - `401` se o SUAP recusar o token de serviço;
@@ -190,7 +202,7 @@ Erros:
 - `502` para resposta inesperada do SUAP;
 - `503 token_servico_expirado`, `timeout`, `erro_conexao` ou SUAP indisponível.
 
-Exemplo de resposta `400` (chave ausente):
+Exemplo de resposta `401` (chave ausente):
 
 ```json
 {"erro":"chave_acesso_catraca_ausente","mensagem":"A chave de acesso da catraca deve ser informada."}
@@ -297,8 +309,8 @@ Os erros seguem o formato `{"erro":"codigo","mensagem":"descrição"}`. Erros or
 
 | HTTP | Códigos comuns | Significado |
 |---|---|---|
-| 400 | `corpo_invalido`, `matricula_invalida`, `catraca_ausente`, `chave_acesso_catraca_ausente`, `credenciais_invalidas`, `dados_invalidos`, `paginacao_invalida` | Dados enviados inválidos ou chave da catraca ausente |
-| 401 | `credenciais_invalidas` | Matrícula/senha recusadas |
+| 400 | `corpo_invalido`, `matricula_invalida`, `catraca_ausente`, `credenciais_invalidas`, `dados_invalidos`, `paginacao_invalida` | Dados enviados inválidos |
+| 401 | `credenciais_invalidas`, `chave_acesso_catraca_ausente` | Matrícula/senha recusadas ou chave da catraca ausente |
 | 403 | `catraca_nao_cadastrada`, `chave_acesso_catraca_invalida`, `acesso_negado`, `vinculo_inativo`, `auto_revogacao_proibida` | Chave inválida, catraca não cadastrada, operação proibida ou sem permissão de administrador |
 | 404 | `usuario_nao_encontrado`, `administrador_nao_encontrado` | Cadastro não localizado |
 | 409 | `administrador_existente` | A matrícula já é administradora |
@@ -355,7 +367,7 @@ app/
     catracas.py, auth.py, além de limite.py (limite de tentativas) e
     decoradores.py (exigir_administrador)
 tests/               espelha app/: v1/ (rotas) e services/ (regras); conftest.py na raiz
-docs/                documentação da API (openapi.yaml) e guia de token de teste
+docs/                documentação da API, coleção Postman e guia de token de teste
 run.py               inicia o servidor de desenvolvimento
 render.yaml          publicação no Render
 docker-compose.yml   PostgreSQL local
