@@ -2,6 +2,8 @@
 import os
 import hmac
 
+from flask import current_app, has_app_context
+
 from app.db import get_db_connection
 
 from app.models.catraca import Catraca
@@ -87,7 +89,11 @@ def is_chave_acesso_catraca_valida(chave: str) -> bool:
     if not isinstance(chave, str):
         return False
 
-    chave_ambiente = os.getenv("CHAVE_ACESSO_CATRACA")
+    chave_ambiente = (
+        current_app.config.get("CHAVE_ACESSO_CATRACA", "")
+        if has_app_context()
+        else os.getenv("CHAVE_ACESSO_CATRACA", "")
+    )
 
     if not chave_ambiente:
         return False

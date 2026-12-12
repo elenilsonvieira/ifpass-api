@@ -18,6 +18,12 @@ class Config:
     LOGIN_LIMITE_IP = int(os.getenv("LOGIN_LIMITE_IP", "20"))
     LOGIN_LIMITE_MATRICULA = int(os.getenv("LOGIN_LIMITE_MATRICULA", "5"))
     LOGIN_JANELA_SEGUNDOS = int(os.getenv("LOGIN_JANELA_SEGUNDOS", "900"))
+
+    # Limites generosos e independentes para a rota física da catraca.
+    CATRACA_LIMITE_IP = int(os.getenv("CATRACA_LIMITE_IP", "1200"))
+    CATRACA_LIMITE_MATRICULA = int(os.getenv("CATRACA_LIMITE_MATRICULA", "120"))
+    CATRACA_JANELA_SEGUNDOS = int(os.getenv("CATRACA_JANELA_SEGUNDOS", "60"))
+    CHAVE_ACESSO_CATRACA = os.getenv("CHAVE_ACESSO_CATRACA", "").strip()
     DATABASE_URL = os.getenv(
         "DATABASE_URL",
         "postgresql://ifpass:ifpass@localhost:5432/ifpass"

@@ -6,7 +6,7 @@ from app.services import admin, suap
 from app.services import catraca as catraca_service
 from app.services.historico import registrar_tentativa_acesso, listar_por_matricula
 from app.v1 import v1_bp
-from app.v1.limite import verificar_limite_do_corpo
+from app.v1.limite import verificar_limite_do_corpo, verificar_limite_catraca_do_corpo
 
 
 _TAMANHOS_MATRICULA_VALIDOS = {7, 12}
@@ -132,6 +132,14 @@ def _decidir_acesso():
 
 @v1_bp.post("/acessos/validar")
 def validar_acesso():
+    # O limite é aplicado antes da chave para também proteger a rota contra
+    # tentativas sem chave ou com chave inválida.
+    bloqueio = verificar_limite_catraca_do_corpo(
+        request.remote_addr or "desconhecido",
+        request.get_json(silent=True),
+    )
+    if bloqueio is not None:
+        return bloqueio
 
     chave_acesso_catraca = _ler_chave_acesso_catraca()
 

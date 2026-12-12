@@ -25,3 +25,11 @@ services:
         sync: false
       - key: SUAP_TOKEN_MARGEM_SEGUNDOS
         value: "30"
+      - key: CHAVE_ACESSO_CATRACA
+        sync: false
+      - key: CATRACA_LIMITE_IP
+        value: "1200"
+      - key: CATRACA_LIMITE_MATRICULA
+        value: "120"
+      - key: CATRACA_JANELA_SEGUNDOS
+        value: "60"

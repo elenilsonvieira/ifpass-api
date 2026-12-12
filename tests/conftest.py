@@ -62,6 +62,8 @@ def preparar_banco_teste():
 @pytest.fixture(autouse=True)
 def limpar_tabelas_teste(preparar_banco_teste, monkeypatch):
     """Garante banco limpo a cada teste, sem tocar no banco principal."""
+    monkeypatch.setenv("CHAVE_ACESSO_CATRACA", "chave-teste-catraca")
+    monkeypatch.setattr(Config, "CHAVE_ACESSO_CATRACA", "chave-teste-catraca")
     monkeypatch.setenv("DATABASE_URL", preparar_banco_teste)
     monkeypatch.setattr(Config, "DATABASE_URL", preparar_banco_teste)
     monkeypatch.setenv("ADMIN_INICIAL", "1000001")
@@ -98,4 +100,5 @@ def client():
     app.config.update(TESTING=True)
 
     with app.test_client() as cliente:
+        cliente.environ_base["HTTP_X_CHAVE_ACESSO_CATRACA"] = "chave-teste-catraca"
         yield cliente
