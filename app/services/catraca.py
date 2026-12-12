@@ -1,9 +1,11 @@
 """Casos de uso para verificar catraca na tentativa de passagem"""
-
+import os
+import hmac
 
 from app.db import get_db_connection
 
 from app.models.catraca import Catraca
+
 
 def is_catraca_cadastrada(catraca_id: str) -> bool:
     if not isinstance(catraca_id, str):
@@ -72,10 +74,25 @@ def cadastrar_catraca(
             conn.commit()
 
             return Catraca.from_dict(resultado)
-
     except Exception:
         conn.rollback()
         raise
 
     finally:
         conn.close()
+        
+def is_chave_acesso_catraca_valida(chave: str) -> bool:
+    """Verifica se a chave de acesso da catraca é válida."""
+
+    if not isinstance(chave, str):
+        return False
+
+    chave_ambiente = os.getenv("CHAVE_ACESSO_CATRACA")
+
+    if not chave_ambiente:
+        return False
+
+    return hmac.compare_digest(
+        chave.encode("utf-8"),
+        chave_ambiente.encode("utf-8")
+    )
