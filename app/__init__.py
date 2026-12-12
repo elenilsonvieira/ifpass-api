@@ -17,6 +17,12 @@ def create_app(config_class=Config):
         app.config["LOGIN_LIMITE_MATRICULA"],
         app.config["LOGIN_JANELA_SEGUNDOS"],
     )
+    app.extensions["catraca_limiter"] = LoginLimiter(
+        app.config["CATRACA_LIMITE_IP"],
+        app.config["CATRACA_LIMITE_MATRICULA"],
+        app.config["CATRACA_JANELA_SEGUNDOS"],
+        namespace="catraca",
+    )
 
     # Importar os módulos de rotas as registra nos blueprints.
     from app.v1 import acessos, administradores, catracas, status  # noqa: F401

@@ -22,7 +22,9 @@ class ConfigTeste(Config):
 
 @pytest.fixture
 def cliente():
-    return create_app(ConfigTeste).test_client()
+    cliente = create_app(ConfigTeste).test_client()
+    cliente.environ_base["HTTP_X_CHAVE_ACESSO_CATRACA"] = "chave-teste-catraca"
+    return cliente
 
 
 @pytest.fixture

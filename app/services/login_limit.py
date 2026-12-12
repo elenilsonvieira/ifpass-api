@@ -1,4 +1,4 @@
-"""Limites independentes de login, compartilhados via PostgreSQL."""
+"""Contadores de requisições independentes, compartilhados via PostgreSQL."""
 
 import hashlib
 import math
@@ -8,7 +8,8 @@ from app.db import get_db_connection
 
 
 class LoginLimiter:
-    def __init__(self, limite_ip, limite_matricula, janela, clock=time.time):
+    def __init__(self, limite_ip, limite_matricula, janela, clock=time.time, namespace="login"):
+        self.namespace = str(namespace)
         self.limite_ip = int(limite_ip)
         self.limite_matricula = int(limite_matricula)
         self.janela = int(janela)
@@ -18,9 +19,9 @@ class LoginLimiter:
 
     def consumir(self, ip, matricula=None):
         """Reserva uma tentativa atomicamente; retorna segundos de espera ou 0."""
-        chaves = [("ip:" + (ip or "desconhecido"), self.limite_ip)]
+        chaves = [(self.namespace + ":ip:" + (ip or "desconhecido"), self.limite_ip)]
         if matricula is not None:
-            chaves.append(("matricula:" + matricula, self.limite_matricula))
+            chaves.append((self.namespace + ":matricula:" + matricula, self.limite_matricula))
         chaves = [(hashlib.sha256(chave.encode()).hexdigest(), limite)
                   for chave, limite in chaves]
 

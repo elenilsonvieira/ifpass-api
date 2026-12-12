@@ -97,14 +97,13 @@ paths:
       summary: Validar acesso na catraca sem senha
       description: >-
         Recebe matrícula e identificador da catraca no corpo da requisição.
-        Exige a chave de acesso da catraca no cabeçalho HTTP
-        X-Chave-Acesso-Catraca, validada pela variável de ambiente
-        CHAVE_ACESSO_CATRACA. Usa o token de serviço da API para consultar
-        aluno (12 dígitos) ou servidor (7 dígitos).
-        Não exige senha pessoal e não aplica restrição ao Campus Guarabira.
-        Somente tentativas com chave de acesso válida são registradas
-        no histórico.
-
+        Exige a chave de acesso no cabeçalho X-Chave-Acesso-Catraca, comparada
+        com CHAVE_ACESSO_CATRACA. Aplica limites independentes e generosos por
+        IP e matrícula (configuráveis por CATRACA_LIMITE_IP,
+        CATRACA_LIMITE_MATRICULA e CATRACA_JANELA_SEGUNDOS), antes de validar
+        a chave. Usa o token de serviço para consultar aluno (12 dígitos) ou
+        servidor (7 dígitos). Não exige senha pessoal nem restringe campus.
+        Somente requisições com chave válida são registradas no histórico.
       parameters:
         - name: X-Chave-Acesso-Catraca
           in: header
@@ -114,7 +113,6 @@ paths:
             type: string
             minLength: 1
           example: chave123
-
       requestBody:
         required: true
         content:
@@ -135,10 +133,9 @@ paths:
             example:
               matricula: '202400000001'
               catraca_id: '1'
-
       responses:
         '200':
-          description: Consulta concluída; autorizado indica a situação do vínculo
+          description: Consulta concluída; autorizado indica a situação do vínculo.
           content:
             application/json:
               schema:
@@ -151,11 +148,8 @@ paths:
                   value: {autorizado: true}
                 negado:
                   value: {autorizado: false}
-
         '400':
-          description: >-
-            Matrícula inválida, identificador da catraca ausente ou
-            chave de acesso ausente ou vazia.
+          description: Matrícula inválida ou identificador da catraca ausente.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Erro'}
@@ -168,24 +162,36 @@ paths:
                   value:
                     erro: catraca_ausente
                     mensagem: O identificador da catraca deve ser informado.
+        '401':
+          description: Chave de acesso ausente ou token de serviço recusado pelo SUAP.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - {$ref: '#/components/schemas/Erro'}
+                  - {$ref: '#/components/schemas/ErroSuap'}
+              examples:
                 chave_acesso_catraca_ausente:
+                  summary: Cabeçalho da catraca ausente ou vazio
                   value:
                     erro: chave_acesso_catraca_ausente
                     mensagem: A chave de acesso da catraca deve ser informada.
-
-        '401':
-          description: O SUAP recusou o token de serviço
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/ErroSuap'}
-
+                token_suap_recusado:
+                  summary: SUAP recusou o token de serviço
+                  value:
+                    erro: autenticacao_recusada
+                    mensagem: O SUAP recusou a autenticação do serviço.
+                    origem: SUAP
+                    status_suap: 401
+                    detalhes: null
         '403':
-          description: >-
-            Chave de acesso inválida, catraca não cadastrada
-            ou operação proibida pelo SUAP.
+          description: Chave inválida, catraca não cadastrada ou operação proibida pelo SUAP.
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Erro'}
+              schema:
+                oneOf:
+                  - {$ref: '#/components/schemas/Erro'}
+                  - {$ref: '#/components/schemas/ErroSuap'}
               examples:
                 chave_acesso_catraca_invalida:
                   value:
@@ -195,21 +201,41 @@ paths:
                   value:
                     erro: catraca_nao_cadastrada
                     mensagem: A catraca informada não está cadastrada.
-
+                acesso_negado_suap:
+                  value:
+                    erro: acesso_negado
+                    mensagem: O SUAP não permitiu consultar os dados.
         '429':
-          description: SUAP limitou a quantidade de requisições
+          description: >-
+            Limite local da catraca por IP ou matrícula excedido, ou limite de
+            requisições do SUAP excedido. Para limite local, aguarde o tempo
+            informado no cabeçalho Retry-After.
+          headers:
+            Retry-After:
+              description: Segundos restantes até a liberação do limite local.
+              schema: {type: integer, minimum: 1}
+            Cache-Control:
+              description: Impede o armazenamento da resposta de bloqueio.
+              schema: {type: string, example: no-store}
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/ErroSuap'}
-              example:
-                erro: limite_requisicoes
-                mensagem: O SUAP recebeu muitas requisições. Tente novamente mais tarde.
-                origem: SUAP
-                status_suap: 429
-                detalhes: null
-
+              schema: {$ref: '#/components/schemas/Erro'}
+              examples:
+                limite_local_catraca:
+                  summary: Limite local por IP ou matrícula
+                  value:
+                    erro: limite_tentativas
+                    mensagem: Muitas tentativas na catraca. Aguarde antes de tentar novamente.
+                limite_suap:
+                  summary: Limite de requisições do SUAP
+                  value:
+                    erro: limite_requisicoes
+                    mensagem: O SUAP recebeu muitas requisições. Tente novamente mais tarde.
+                    origem: SUAP
+                    status_suap: 429
+                    detalhes: null
         '502':
-          description: Resposta inesperada do SUAP
+          description: Resposta inesperada do SUAP.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ErroSuap'}
@@ -219,7 +245,6 @@ paths:
                 origem: SUAP
                 status_suap: null
                 detalhes: null
-
         '503':
           description: >-
             SUAP indisponível, timeout ou token de serviço expirado sem refresh

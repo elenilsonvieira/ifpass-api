@@ -20,7 +20,7 @@ Configure `.env` com `SUAP_TOKEN` e `SUAP_REFRESH_TOKEN` fornecidos para a integ
 
 ## Variáveis de ambiente
 
-Lidas do ambiente (e do arquivo `.env`, quando existir). As configurações gerais ficam em `app/config.py`; `CHAVE_ACESSO_CATRACA` é lida diretamente pelo serviço de catracas. Consulte `.env.example` para os exemplos de configuração.
+Lidas do ambiente (e do arquivo `.env`, quando existir). As configurações gerais ficam em `app/config.py`; `CHAVE_ACESSO_CATRACA` é disponibilizada pela configuração da aplicação e validada pelo serviço de catracas. Consulte `.env.example` para os exemplos de configuração.
 
 | Variável | Obrigatória? | Padrão | Descrição |
 |---|---|---|---|
@@ -37,7 +37,10 @@ Lidas do ambiente (e do arquivo `.env`, quando existir). As configurações gera
 | `FLASK_DEBUG` | Não | `0` | `1` ativa o modo de depuração. Mantenha `0` fora do desenvolvimento. |
 | `LOGIN_LIMITE_IP` | Não | `20` | Tentativas por IP na janela. |
 | `LOGIN_LIMITE_MATRICULA` | Não | `5` | Tentativas por matrícula na janela. |
-| `LOGIN_JANELA_SEGUNDOS` | Não | `900` | Duração da janela do limite, em segundos (o `.env.example` usa `120`). |
+| `LOGIN_JANELA_SEGUNDOS` | Não | `900` | Duração da janela do limite de login, em segundos. |
+| `CATRACA_LIMITE_IP` | Não | `1200` | Requisições por IP na rota de validação da catraca. |
+| `CATRACA_LIMITE_MATRICULA` | Não | `120` | Requisições por matrícula na rota de validação da catraca. |
+| `CATRACA_JANELA_SEGUNDOS` | Não | `60` | Duração da janela dos limites da catraca, em segundos. |
 | `TEST_DATABASE_URL` | Não | derivada de `DATABASE_URL` | Usada só pelo pytest. Sem ela, os testes usam o banco `<nome>_test` do mesmo servidor. |
 
 ## Banco de dados com Docker
@@ -160,13 +163,13 @@ Erros: `400 credenciais_invalidas` / `corpo_invalido`, `401 credenciais_invalida
 
 O login não persiste senha, access token, refresh token ou perfil no banco. Use HTTPS. A senha é usada somente na chamada de autenticação ao SUAP.
 
-O login também limita tentativas por IP e por matrícula (`LOGIN_LIMITE_IP`, `LOGIN_LIMITE_MATRICULA` e `LOGIN_JANELA_SEGUNDOS`). Ao atingir o limite, a API responde `429 limite_tentativas`, inclui `Retry-After` em segundos e `Cache-Control: no-store`. Requisições com corpo inválido também contam no limite por IP. O mesmo limite vale para `/v1/acessos/historico` e para as rotas de administradores e catracas.
+O login também limita tentativas por IP e por matrícula (`LOGIN_LIMITE_IP`, `LOGIN_LIMITE_MATRICULA` e `LOGIN_JANELA_SEGUNDOS`). Ao atingir o limite, a API responde `429 limite_tentativas`, inclui `Retry-After` em segundos e `Cache-Control: no-store`. Requisições com corpo inválido também contam no limite por IP. O mesmo limite de login vale para `/v1/acessos/historico` e para as rotas de administradores e cadastro de catracas. A rota física `/v1/acessos/validar` usa contadores independentes e mais generosos (`CATRACA_LIMITE_IP`, `CATRACA_LIMITE_MATRICULA` e `CATRACA_JANELA_SEGUNDOS`), para que o tráfego de validação não consuma o limite do login nem seja bloqueado pelos limites menores de autenticação.
 
 ### Fluxo da catraca — `POST /v1/acessos/validar`
 
 A catraca **não envia nem solicita senha pessoal do SUAP**. O controlador envia a matrícula e o `catraca_id` no corpo JSON e a chave de acesso no cabeçalho HTTP obrigatório `X-Chave-Acesso-Catraca`. A API obtém o token de serviço configurado no servidor, consulta aluno ou servidor no SUAP e verifica vínculo/situação ativa. **Não há filtro pelo Campus Guarabira**: a autorização considera a situação do vínculo retornada pelo SUAP, independentemente do campus.
 
-O `catraca_id` é o **id numérico** devolvido no cadastro da catraca (`POST /v1/administradores/catracas`), enviado como texto de dígitos (`"1"`). Catraca não cadastrada (ou id que não seja numérico) resulta em `403 catraca_nao_cadastrada`. A rota exige a autenticação da catraca pela chave de acesso, mas não exige senha pessoal do usuário.
+O `catraca_id` é o **id numérico** devolvido no cadastro da catraca (`POST /v1/administradores/catracas`), enviado como texto de dígitos (`"1"`). Catraca não cadastrada (ou id que não seja numérico) resulta em `403 catraca_nao_cadastrada`. A rota exige a autenticação da catraca pela chave de acesso, mas não exige senha pessoal do usuário. A chave ausente retorna `401`; uma chave presente, mas incorreta, retorna `403`. A rota também aplica limites independentes por IP e matrícula; ao excedê-los, retorna `429` com `Retry-After`. Os padrões são 1.200 requisições por IP e 120 por matrícula a cada 60 segundos.
 
 **Chave de acesso:** configure no `.env` do servidor, por exemplo:
 

@@ -49,9 +49,13 @@ def limpar_gerenciadores():
 
 
 @pytest.fixture
-def cliente():
+def cliente(monkeypatch):
     """App com um token de serviço válido configurado."""
-    return create_app(criar_config(gerar_token())).test_client()
+    monkeypatch.setenv("CHAVE_ACESSO_CATRACA", "chave-teste-catraca")
+    monkeypatch.setattr(Config, "CHAVE_ACESSO_CATRACA", "chave-teste-catraca")
+    cliente = create_app(criar_config(gerar_token())).test_client()
+    cliente.environ_base["HTTP_X_CHAVE_ACESSO_CATRACA"] = "chave-teste-catraca"
+    return cliente
 
 
 @pytest.fixture
