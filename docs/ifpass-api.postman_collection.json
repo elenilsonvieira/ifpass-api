@@ -1,0 +1,732 @@
+{
+  "info": {
+    "name": "IFPASS API — v1",
+    "description": "Coleção de testes manuais da API Flask. Configure as variáveis em um ambiente local, sem compartilhar segredos. As requisições de cadastro, revogação e validação alteram dados; execute individualmente em ambiente de teste. Os testes verificam os cenários de sucesso.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "noauth"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:5000",
+      "type": "string",
+      "description": "URL da API, sem barra final."
+    },
+    {
+      "key": "matricula",
+      "value": "",
+      "type": "string",
+      "description": "Matrícula de quem autentica (7 ou 12 dígitos). Para rotas administrativas, use a de um administrador."
+    },
+    {
+      "key": "senha",
+      "value": "",
+      "type": "string",
+      "description": "Senha pessoal do SUAP. Preencha somente no ambiente local."
+    },
+    {
+      "key": "chave_acesso_catraca",
+      "value": "",
+      "type": "string",
+      "description": "Mesmo valor de CHAVE_ACESSO_CATRACA no servidor. Preencha somente no ambiente local."
+    },
+    {
+      "key": "catraca_id",
+      "value": "",
+      "type": "string",
+      "description": "ID numérico de uma catraca cadastrada, enviado como texto."
+    },
+    {
+      "key": "nome_catraca",
+      "value": "Portaria de teste",
+      "type": "string",
+      "description": "Nome da catraca a cadastrar."
+    },
+    {
+      "key": "campus",
+      "value": "Guarabira",
+      "type": "string",
+      "description": "Campus da catraca a cadastrar (exemplo)."
+    },
+    {
+      "key": "matricula_alvo",
+      "value": "",
+      "type": "string",
+      "description": "Matrícula de outra pessoa para consultar histórico ou revogar administração."
+    },
+    {
+      "key": "nova_matricula",
+      "value": "",
+      "type": "string",
+      "description": "Matrícula da pessoa a promover a administrador."
+    },
+    {
+      "key": "pagina",
+      "value": "1",
+      "type": "string",
+      "description": "Página do histórico."
+    },
+    {
+      "key": "por_pagina",
+      "value": "20",
+      "type": "string",
+      "description": "Registros por página (1 a 100)."
+    },
+    {
+      "key": "data_inicial",
+      "value": "",
+      "type": "string",
+      "description": "Filtro opcional YYYY-MM-DD ou ISO 8601."
+    },
+    {
+      "key": "data_final",
+      "value": "",
+      "type": "string",
+      "description": "Filtro opcional YYYY-MM-DD ou ISO 8601."
+    },
+    {
+      "key": "resultado",
+      "value": "",
+      "type": "string",
+      "description": "Filtro opcional: liberado ou negado."
+    }
+  ],
+  "item": [
+    {
+      "name": "Status",
+      "item": [
+        {
+          "name": "Verificar disponibilidade",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 no cenário de sucesso\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Resposta JSON\", function () {",
+                  "    pm.response.to.be.json;",
+                  "});",
+                  "pm.test(\"Status ok\", function () { pm.expect(pm.response.json().status).to.eql(\"ok\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/v1/status",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "status"
+              ]
+            },
+            "description": "Verifica se a API está disponível."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Autenticação",
+      "item": [
+        {
+          "name": "Login",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Escapa os valores interpolados para que o corpo continue sendo JSON válido.",
+                  "const modelo = pm.request.body && pm.request.body.raw;",
+                  "if (modelo) {",
+                  "    const dados = JSON.parse(modelo);",
+                  "    Object.keys(dados).forEach(function (campo) {",
+                  "        const match = /^\\{\\{([^{}]+)\\}\\}$/.exec(dados[campo]);",
+                  "        if (match) {",
+                  "            const valor = pm.variables.get(match[1]);",
+                  "            dados[campo] = valor === undefined || valor === null ? '' : String(valor);",
+                  "        }",
+                  "    });",
+                  "    pm.request.body.update(JSON.stringify(dados, null, 2));",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 no cenário de sucesso\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Resposta JSON\", function () {",
+                  "    pm.response.to.be.json;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Autentica no SUAP com matrícula e senha. Não é necessário enviar token Bearer nas demais rotas.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"matricula\": \"{{matricula}}\",\n  \"senha\": \"{{senha}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Catracas",
+      "item": [
+        {
+          "name": "Cadastrar catraca",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Escapa os valores interpolados para que o corpo continue sendo JSON válido.",
+                  "const modelo = pm.request.body && pm.request.body.raw;",
+                  "if (modelo) {",
+                  "    const dados = JSON.parse(modelo);",
+                  "    Object.keys(dados).forEach(function (campo) {",
+                  "        const match = /^\\{\\{([^{}]+)\\}\\}$/.exec(dados[campo]);",
+                  "        if (match) {",
+                  "            const valor = pm.variables.get(match[1]);",
+                  "            dados[campo] = valor === undefined || valor === null ? '' : String(valor);",
+                  "        }",
+                  "    });",
+                  "    pm.request.body.update(JSON.stringify(dados, null, 2));",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201 no cenário de sucesso\", function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test(\"Resposta JSON\", function () {",
+                  "    pm.response.to.be.json;",
+                  "});",
+                  "pm.test(\"Catraca cadastrada\", function () { pm.expect(pm.response.json().catraca.id).to.be.a(\"number\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/administradores/catracas",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "administradores",
+                "catracas"
+              ]
+            },
+            "description": "Exige credenciais de administrador. Copie o ID retornado para a variável local catraca_id. Cria um registro no banco.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"matricula\": \"{{matricula}}\",\n  \"senha\": \"{{senha}}\",\n  \"nome\": \"{{nome_catraca}}\",\n  \"campus\": \"{{campus}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Acessos",
+      "item": [
+        {
+          "name": "Validar acesso",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Escapa os valores interpolados para que o corpo continue sendo JSON válido.",
+                  "const modelo = pm.request.body && pm.request.body.raw;",
+                  "if (modelo) {",
+                  "    const dados = JSON.parse(modelo);",
+                  "    Object.keys(dados).forEach(function (campo) {",
+                  "        const match = /^\\{\\{([^{}]+)\\}\\}$/.exec(dados[campo]);",
+                  "        if (match) {",
+                  "            const valor = pm.variables.get(match[1]);",
+                  "            dados[campo] = valor === undefined || valor === null ? '' : String(valor);",
+                  "        }",
+                  "    });",
+                  "    pm.request.body.update(JSON.stringify(dados, null, 2));",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 no cenário de sucesso\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Resposta JSON\", function () {",
+                  "    pm.response.to.be.json;",
+                  "});",
+                  "pm.test(\"Resultado de autorização booleano\", function () { pm.expect(pm.response.json().autorizado).to.be.a(\"boolean\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Chave-Acesso-Catraca",
+                "value": "{{chave_acesso_catraca}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/acessos/validar",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "acessos",
+                "validar"
+              ]
+            },
+            "description": "Não exige senha pessoal. Envia a chave compartilhada no cabeçalho X-Chave-Acesso-Catraca. Chave ausente: 401; inválida: 403. O catraca_id deve ser uma string numérica. Um HTTP 200 pode conter autorizado true ou false.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"matricula\": \"{{matricula}}\",\n  \"catraca_id\": \"{{catraca_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Histórico",
+      "item": [
+        {
+          "name": "Consultar histórico próprio",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Escapa os valores interpolados para que o corpo continue sendo JSON válido.",
+                  "const modelo = pm.request.body && pm.request.body.raw;",
+                  "if (modelo) {",
+                  "    const dados = JSON.parse(modelo);",
+                  "    Object.keys(dados).forEach(function (campo) {",
+                  "        const match = /^\\{\\{([^{}]+)\\}\\}$/.exec(dados[campo]);",
+                  "        if (match) {",
+                  "            const valor = pm.variables.get(match[1]);",
+                  "            dados[campo] = valor === undefined || valor === null ? '' : String(valor);",
+                  "        }",
+                  "    });",
+                  "    pm.request.body.update(JSON.stringify(dados, null, 2));",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 no cenário de sucesso\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Resposta JSON\", function () {",
+                  "    pm.response.to.be.json;",
+                  "});",
+                  "pm.test(\"Histórico paginado\", function () { const r = pm.response.json(); pm.expect(r.data).to.be.an(\"array\"); pm.expect(r.paginacao).to.be.an(\"object\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/acessos/historico?pagina={{pagina}}&por_pagina={{por_pagina}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "acessos",
+                "historico"
+              ],
+              "query": [
+                {
+                  "key": "pagina",
+                  "value": "{{pagina}}"
+                },
+                {
+                  "key": "por_pagina",
+                  "value": "{{por_pagina}}"
+                },
+                {
+                  "key": "data_inicial",
+                  "value": "{{data_inicial}}",
+                  "disabled": true,
+                  "description": "Filtro opcional: habilite após preencher a variável."
+                },
+                {
+                  "key": "data_final",
+                  "value": "{{data_final}}",
+                  "disabled": true,
+                  "description": "Filtro opcional: habilite após preencher a variável."
+                },
+                {
+                  "key": "resultado",
+                  "value": "{{resultado}}",
+                  "disabled": true,
+                  "description": "Filtro opcional: habilite após preencher a variável."
+                }
+              ]
+            },
+            "description": "Credenciais SUAP da própria pessoa. Filtros opcionais ficam desabilitados por padrão.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"matricula\": \"{{matricula}}\",\n  \"senha\": \"{{senha}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Consultar histórico de outra matrícula",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Escapa os valores interpolados para que o corpo continue sendo JSON válido.",
+                  "const modelo = pm.request.body && pm.request.body.raw;",
+                  "if (modelo) {",
+                  "    const dados = JSON.parse(modelo);",
+                  "    Object.keys(dados).forEach(function (campo) {",
+                  "        const match = /^\\{\\{([^{}]+)\\}\\}$/.exec(dados[campo]);",
+                  "        if (match) {",
+                  "            const valor = pm.variables.get(match[1]);",
+                  "            dados[campo] = valor === undefined || valor === null ? '' : String(valor);",
+                  "        }",
+                  "    });",
+                  "    pm.request.body.update(JSON.stringify(dados, null, 2));",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 no cenário de sucesso\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Resposta JSON\", function () {",
+                  "    pm.response.to.be.json;",
+                  "});",
+                  "pm.test(\"Histórico paginado\", function () { const r = pm.response.json(); pm.expect(r.data).to.be.an(\"array\"); pm.expect(r.paginacao).to.be.an(\"object\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/acessos/historico?pagina={{pagina}}&por_pagina={{por_pagina}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "acessos",
+                "historico"
+              ],
+              "query": [
+                {
+                  "key": "pagina",
+                  "value": "{{pagina}}"
+                },
+                {
+                  "key": "por_pagina",
+                  "value": "{{por_pagina}}"
+                },
+                {
+                  "key": "data_inicial",
+                  "value": "{{data_inicial}}",
+                  "disabled": true,
+                  "description": "Filtro opcional: habilite após preencher a variável."
+                },
+                {
+                  "key": "data_final",
+                  "value": "{{data_final}}",
+                  "disabled": true,
+                  "description": "Filtro opcional: habilite após preencher a variável."
+                },
+                {
+                  "key": "resultado",
+                  "value": "{{resultado}}",
+                  "disabled": true,
+                  "description": "Filtro opcional: habilite após preencher a variável."
+                }
+              ]
+            },
+            "description": "Exige credenciais de administrador. Preencha matricula_alvo para consultar outra pessoa.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"matricula\": \"{{matricula}}\",\n  \"senha\": \"{{senha}}\",\n  \"matricula_alvo\": \"{{matricula_alvo}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Administradores",
+      "item": [
+        {
+          "name": "Cadastrar administrador",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Escapa os valores interpolados para que o corpo continue sendo JSON válido.",
+                  "const modelo = pm.request.body && pm.request.body.raw;",
+                  "if (modelo) {",
+                  "    const dados = JSON.parse(modelo);",
+                  "    Object.keys(dados).forEach(function (campo) {",
+                  "        const match = /^\\{\\{([^{}]+)\\}\\}$/.exec(dados[campo]);",
+                  "        if (match) {",
+                  "            const valor = pm.variables.get(match[1]);",
+                  "            dados[campo] = valor === undefined || valor === null ? '' : String(valor);",
+                  "        }",
+                  "    });",
+                  "    pm.request.body.update(JSON.stringify(dados, null, 2));",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201 no cenário de sucesso\", function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test(\"Resposta JSON\", function () {",
+                  "    pm.response.to.be.json;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/administradores",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "administradores"
+              ]
+            },
+            "description": "Exige credenciais de administrador e vínculo ativo da nova matrícula. Altera permissões no banco.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"matricula\": \"{{matricula}}\",\n  \"senha\": \"{{senha}}\",\n  \"nova_matricula\": \"{{nova_matricula}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Revogar administrador",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Escapa os valores interpolados para que o corpo continue sendo JSON válido.",
+                  "const modelo = pm.request.body && pm.request.body.raw;",
+                  "if (modelo) {",
+                  "    const dados = JSON.parse(modelo);",
+                  "    Object.keys(dados).forEach(function (campo) {",
+                  "        const match = /^\\{\\{([^{}]+)\\}\\}$/.exec(dados[campo]);",
+                  "        if (match) {",
+                  "            const valor = pm.variables.get(match[1]);",
+                  "            dados[campo] = valor === undefined || valor === null ? '' : String(valor);",
+                  "        }",
+                  "    });",
+                  "    pm.request.body.update(JSON.stringify(dados, null, 2));",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 no cenário de sucesso\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Resposta JSON\", function () {",
+                  "    pm.response.to.be.json;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/administradores/{{matricula_alvo}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "administradores",
+                "{{matricula_alvo}}"
+              ]
+            },
+            "description": "Exige credenciais de administrador. Revoga a permissão da matrícula alvo; não execute contra registros reais inadvertidamente.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"matricula\": \"{{matricula}}\",\n  \"senha\": \"{{senha}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
