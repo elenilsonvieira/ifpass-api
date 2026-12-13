@@ -1,8 +1,5 @@
 """Casos de uso para verificar catraca na tentativa de passagem"""
-import os
 import hmac
-
-from flask import current_app, has_app_context
 
 from app.db import get_db_connection
 
@@ -19,7 +16,7 @@ def is_catraca_cadastrada(catraca_id: str) -> bool:
         return False
 
     catraca = buscar_por_id(int(catraca_id))
-    
+
     return catraca is not None
 
 def buscar_por_id(id: int) -> Catraca | None:
@@ -42,8 +39,8 @@ def buscar_por_id(id: int) -> Catraca | None:
 
     finally:
         conn.close()
-        
-        
+
+
 def cadastrar_catraca(
     catraca: Catraca,
     matricula_solicitante: str
@@ -82,23 +79,24 @@ def cadastrar_catraca(
 
     finally:
         conn.close()
-        
-def is_chave_acesso_catraca_valida(chave: str) -> bool:
-    """Verifica se a chave de acesso da catraca é válida."""
 
-    if not isinstance(chave, str):
-        return False
+def _chave_configurada(config) -> str:
+    return (config.get("CHAVE_ACESSO_CATRACA") or "").strip()
 
-    chave_ambiente = (
-        current_app.config.get("CHAVE_ACESSO_CATRACA", "")
-        if has_app_context()
-        else os.getenv("CHAVE_ACESSO_CATRACA", "")
-    )
 
-    if not chave_ambiente:
+def is_chave_acesso_catraca_exigida(config) -> bool:
+    """A chave só é exigida quando CHAVE_ACESSO_CATRACA está configurada."""
+    return bool(_chave_configurada(config))
+
+
+def is_chave_acesso_catraca_valida(chave: str, config) -> bool:
+    """Compara, em tempo constante, a chave recebida com a configurada."""
+    esperada = _chave_configurada(config)
+
+    if not esperada or not isinstance(chave, str):
         return False
 
     return hmac.compare_digest(
         chave.encode("utf-8"),
-        chave_ambiente.encode("utf-8")
+        esperada.encode("utf-8")
     )

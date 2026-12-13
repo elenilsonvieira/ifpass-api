@@ -30,7 +30,7 @@
       "key": "chave_acesso_catraca",
       "value": "",
       "type": "string",
-      "description": "Mesmo valor de CHAVE_ACESSO_CATRACA no servidor. Preencha somente no ambiente local."
+      "description": "Opcional: mesmo valor de CHAVE_ACESSO_CATRACA no servidor. Deixe vazia se o servidor não tiver a chave configurada. Preencha somente no ambiente local."
     },
     {
       "key": "catraca_id",
@@ -358,7 +358,7 @@
                 "validar"
               ]
             },
-            "description": "Não exige senha pessoal. Envia a chave compartilhada no cabeçalho X-Chave-Acesso-Catraca. Chave ausente: 401; inválida: 403. O catraca_id deve ser uma string numérica. Um HTTP 200 pode conter autorizado true ou false.",
+            "description": "Não exige senha pessoal. Envia a chave compartilhada no cabeçalho X-Chave-Acesso-Catraca, exigido apenas quando o servidor tem CHAVE_ACESSO_CATRACA configurada (ausente: 401; incorreta: 403). Limite excedido: 429. O catraca_id deve ser uma string numérica. Um HTTP 200 pode conter autorizado true ou false.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"matricula\": \"{{matricula}}\",\n  \"catraca_id\": \"{{catraca_id}}\"\n}",

@@ -7,7 +7,6 @@ import time
 import jwt
 import pytest
 
-from app import create_app
 from app.config import Config
 from app.db import get_db_connection
 from app.services import suap
@@ -49,13 +48,9 @@ def limpar_gerenciadores():
 
 
 @pytest.fixture
-def cliente(monkeypatch):
+def cliente(criar_cliente):
     """App com um token de serviço válido configurado."""
-    monkeypatch.setenv("CHAVE_ACESSO_CATRACA", "chave-teste-catraca")
-    monkeypatch.setattr(Config, "CHAVE_ACESSO_CATRACA", "chave-teste-catraca")
-    cliente = create_app(criar_config(gerar_token())).test_client()
-    cliente.environ_base["HTTP_X_CHAVE_ACESSO_CATRACA"] = "chave-teste-catraca"
-    return cliente
+    return criar_cliente(criar_config(gerar_token()))
 
 
 @pytest.fixture
@@ -215,8 +210,8 @@ def aluno_matriculado(monkeypatch):
     ],
     ids=["ausente", "so_espacos", "invalido", "expirado", "sem_exp"],
 )
-def test_token_de_servico_com_problema_vira_503(aluno_matriculado, token):
-    cliente = create_app(criar_config(token)).test_client()
+def test_token_de_servico_com_problema_vira_503(criar_cliente, aluno_matriculado, token):
+    cliente = criar_cliente(criar_config(token))
 
     r = cliente.post(URL, json=corpo())
 
@@ -225,8 +220,8 @@ def test_token_de_servico_com_problema_vira_503(aluno_matriculado, token):
     assert "autorizado" not in r.get_json()
 
 
-def test_token_de_servico_valido_passa(aluno_matriculado):
-    cliente = create_app(criar_config(gerar_token())).test_client()
+def test_token_de_servico_valido_passa(criar_cliente, aluno_matriculado):
+    cliente = criar_cliente(criar_config(gerar_token()))
 
     r = cliente.post(URL, json=corpo())
 
@@ -234,7 +229,7 @@ def test_token_de_servico_valido_passa(aluno_matriculado):
     assert r.get_json() == {"autorizado": True}
 
 
-def test_token_valido_e_enviado_ao_suap(monkeypatch):
+def test_token_valido_e_enviado_ao_suap(criar_cliente, monkeypatch):
     token = gerar_token()
     recebido = {}
 
@@ -243,7 +238,7 @@ def test_token_valido_e_enviado_ao_suap(monkeypatch):
         return aluno()
 
     monkeypatch.setattr(suap, "buscar_aluno", buscar_aluno_falso)
-    cliente = create_app(criar_config(token)).test_client()
+    cliente = criar_cliente(criar_config(token))
 
     r = cliente.post(URL, json=corpo())
 
@@ -364,8 +359,8 @@ def test_historico_erro(cliente, monkeypatch, matricula):
     assert linhas[0]["detalhes_erro"] == "suap_indisponivel"
 
 
-def test_historico_erro_de_token_de_servico():
-    cliente = create_app(criar_config("")).test_client()
+def test_historico_erro_de_token_de_servico(criar_cliente):
+    cliente = criar_cliente(criar_config(""))
     cliente.post(URL, json=corpo(SERVIDOR))
     linhas = ler_historico()
     assert len(linhas) == 1

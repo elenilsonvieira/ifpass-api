@@ -79,6 +79,12 @@ paths:
               schema: {$ref: '#/components/schemas/Erro'}
               example: {erro: usuario_nao_encontrado, mensagem: As credenciais foram autenticadas, mas o usuário não foi encontrado.}
         '429': {$ref: '#/components/responses/LimiteTentativas'}
+        '500':
+          description: Falha inesperada durante o login (`erro_interno`)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Erro'}
+              example: {erro: erro_interno, mensagem: Não foi possível concluir o login. Tente novamente mais tarde.}
         '502':
           description: Resposta inesperada do SUAP (`falha_suap`)
           content:
@@ -97,22 +103,25 @@ paths:
       summary: Validar acesso na catraca sem senha
       description: >-
         Recebe matrícula e identificador da catraca no corpo da requisição.
-        Exige a chave de acesso no cabeçalho X-Chave-Acesso-Catraca, comparada
-        com CHAVE_ACESSO_CATRACA. Aplica limites independentes e generosos por
-        IP e matrícula (configuráveis por CATRACA_LIMITE_IP,
-        CATRACA_LIMITE_MATRICULA e CATRACA_JANELA_SEGUNDOS), antes de validar
-        a chave. Usa o token de serviço para consultar aluno (12 dígitos) ou
-        servidor (7 dígitos). Não exige senha pessoal nem restringe campus.
-        Somente requisições com chave válida são registradas no histórico.
+        Não exige senha pessoal nem restringe campus. Ordem das verificações:
+        (1) chave X-Chave-Acesso-Catraca, somente se CHAVE_ACESSO_CATRACA
+        estiver configurada (401 ausente, 403 incorreta); (2) limite por IP e
+        matrícula (429; CATRACA_LIMITE_IP, CATRACA_LIMITE_MATRICULA e
+        CATRACA_JANELA_SEGUNDOS); (3) corpo, matrícula e catraca_id (400);
+        (4) catraca cadastrada (403); (5) consulta ao SUAP com o token de
+        serviço; (6) histórico. Requisições recusadas pela chave não consomem o
+        limite e não são registradas.
       parameters:
         - name: X-Chave-Acesso-Catraca
           in: header
-          required: true
-          description: Chave de acesso utilizada para autenticar a catraca.
+          required: false
+          description: >-
+            Obrigatório quando CHAVE_ACESSO_CATRACA estiver configurada no
+            servidor; ignorado quando não estiver.
           schema:
             type: string
             minLength: 1
-          example: chave123
+          example: '<chave-da-catraca>'
       requestBody:
         required: true
         content:
@@ -163,11 +172,11 @@ paths:
                     erro: catraca_ausente
                     mensagem: O identificador da catraca deve ser informado.
         '401':
-          description: Chave de acesso ausente ou token de serviço recusado pelo SUAP.
+          description: Chave de acesso ausente (quando exigida) ou token de serviço recusado pelo SUAP.
           content:
             application/json:
               schema:
-                oneOf:
+                anyOf:
                   - {$ref: '#/components/schemas/Erro'}
                   - {$ref: '#/components/schemas/ErroSuap'}
               examples:
@@ -185,11 +194,11 @@ paths:
                     status_suap: 401
                     detalhes: null
         '403':
-          description: Chave inválida, catraca não cadastrada ou operação proibida pelo SUAP.
+          description: Chave incorreta (quando exigida), catraca não cadastrada ou operação proibida pelo SUAP.
           content:
             application/json:
               schema:
-                oneOf:
+                anyOf:
                   - {$ref: '#/components/schemas/Erro'}
                   - {$ref: '#/components/schemas/ErroSuap'}
               examples:
@@ -234,6 +243,7 @@ paths:
                     origem: SUAP
                     status_suap: 429
                     detalhes: null
+        '500': {$ref: '#/components/responses/ErroInterno'}
         '502':
           description: Resposta inesperada do SUAP.
           content:
@@ -337,7 +347,8 @@ paths:
                 paginacao: {pagina: 1, por_pagina: 20, total: 1, total_paginas: 1}
         '400':
           description: >-
-            Corpo ou credenciais inválidos, `matricula_alvo` inválida
+            Corpo que não é objeto JSON (`corpo_invalido`), credenciais em
+            formato inválido (`credenciais_invalidas`), `matricula_alvo` inválida
             (`matricula_invalida`), paginação fora do intervalo
             (`paginacao_invalida`) ou filtro inválido (`filtro_invalido`)
           content:
@@ -354,8 +365,24 @@ paths:
               schema: {$ref: '#/components/schemas/Erro'}
               example: {erro: acesso_negado, mensagem: Acesso restrito a administradores.}
         '429': {$ref: '#/components/responses/LimiteTentativas'}
-        '502': {$ref: '#/components/responses/FalhaSuap'}
-        '503': {$ref: '#/components/responses/SuapIndisponivel'}
+        '500': {$ref: '#/components/responses/ErroInterno'}
+        '502':
+          description: >-
+            Resposta inesperada do SUAP (`falha_suap`). Na consulta dos nomes, o
+            campo `erro` traz o código do SUAP (ex.: `resposta_invalida` ou
+            `limite_requisicoes`).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Erro'}
+              example: {erro: resposta_invalida, mensagem: Não foi possível consultar os nomes no SUAP.}
+        '503':
+          description: >-
+            SUAP indisponível (`suap_indisponivel`); na consulta dos nomes também
+            `timeout`, `erro_conexao` ou `token_servico_expirado`
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Erro'}
+              example: {erro: token_servico_expirado, mensagem: Não foi possível consultar os nomes no SUAP.}
   /v1/administradores:
     post:
       tags: [Administração]
@@ -392,7 +419,7 @@ paths:
               example:
                 administrador: {matricula: '1000002', nome: Nome do Servidor, tipo: servidor}
         '400':
-          description: Corpo ou credenciais inválidos, ou nova matrícula inválida (`matricula_invalida`)
+          description: Corpo inválido (`corpo_invalido`), credenciais em formato inválido (`credenciais_invalidas`) ou nova matrícula inválida (`matricula_invalida`)
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Erro'}
@@ -411,6 +438,7 @@ paths:
               schema: {$ref: '#/components/schemas/Erro'}
               example: {erro: administrador_existente, mensagem: Esta matrícula já está cadastrada como administradora.}
         '429': {$ref: '#/components/responses/LimiteTentativas'}
+        '500': {$ref: '#/components/responses/ErroInterno'}
         '502': {$ref: '#/components/responses/FalhaSuap'}
         '503': {$ref: '#/components/responses/SuapIndisponivel'}
   /v1/administradores/{matricula_alvo}:
@@ -445,13 +473,13 @@ paths:
                   matricula: {type: string}
               example: {mensagem: Permissão de administrador revogada com sucesso., matricula: '1000002'}
         '400':
-          description: Corpo ou credenciais inválidos, ou matrícula alvo inválida (`matricula_invalida`)
+          description: Corpo inválido (`corpo_invalido`), credenciais em formato inválido (`credenciais_invalidas`) ou matrícula alvo inválida (`matricula_invalida`)
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Erro'}
         '401': {$ref: '#/components/responses/CredenciaisRecusadas'}
         '403':
-          description: Quem solicita não é administrador (`acesso_negado`) ou tentou revogar a si mesmo (`auto_revogacao_proibida`)
+          description: Quem solicita não é administrador (`acesso_negado`), está com vínculo inativo (`vinculo_inativo`) ou tentou revogar a si mesmo (`auto_revogacao_proibida`)
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Erro'}
@@ -463,6 +491,7 @@ paths:
               schema: {$ref: '#/components/schemas/Erro'}
               example: {erro: administrador_nao_encontrado, mensagem: Administrador não encontrado.}
         '429': {$ref: '#/components/responses/LimiteTentativas'}
+        '500': {$ref: '#/components/responses/ErroInterno'}
         '502': {$ref: '#/components/responses/FalhaSuap'}
         '503': {$ref: '#/components/responses/SuapIndisponivel'}
   /v1/administradores/catracas:
@@ -512,7 +541,18 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Erro'}
               example: {erro: acesso_negado, mensagem: Apenas administradores podem cadastrar catracas.}
-        '429': {$ref: '#/components/responses/LimiteTentativas'}
+        '429':
+          description: >-
+            Limite local de tentativas (`limite_tentativas`). Um limite do
+            próprio SUAP, nesta rota, retorna 503.
+          headers:
+            Retry-After: {schema: {type: integer}}
+            Cache-Control: {schema: {type: string, example: no-store}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Erro'}
+              example: {erro: limite_tentativas, mensagem: Muitas tentativas de login. Tente novamente mais tarde.}
+        '500': {$ref: '#/components/responses/ErroInterno'}
         '503':
           description: Falha ao autenticar no SUAP (`falha_suap`)
           content:
@@ -584,6 +624,16 @@ components:
             status_suap: {type: integer, nullable: true}
             detalhes: {nullable: true}
   responses:
+    ErroInterno:
+      description: Falha inesperada na API. O corpo traz apenas `erro`, sem `mensagem`.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [erro]
+            properties:
+              erro: {type: string}
+          example: {erro: erro interno}
     CredenciaisRecusadas:
       description: Matrícula ou senha recusada pelo SUAP (`credenciais_invalidas`)
       content:

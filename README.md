@@ -1,6 +1,6 @@
 # ifpass-api
 
-API Flask do projeto **Catraca IFPB**. O login de pessoas usa matrícula e senha do SUAP; a validação da catraca usa matrícula e identificador da catraca no corpo JSON e exige a chave de acesso no cabeçalho `X-Chave-Acesso-Catraca`. A consulta ao SUAP é autenticada com um token de serviço mantido em memória. Catracas, administradores e histórico de acessos ficam no PostgreSQL.
+API Flask do projeto **Catraca IFPB**. O login de pessoas usa matrícula e senha do SUAP; a validação da catraca usa matrícula e identificador da catraca no corpo JSON e, quando `CHAVE_ACESSO_CATRACA` estiver configurada no servidor, a chave de acesso no cabeçalho `X-Chave-Acesso-Catraca`. A consulta ao SUAP é autenticada com um token de serviço mantido em memória. Catracas, administradores e histórico de acessos ficam no PostgreSQL.
 
 ## Executar localmente
 
@@ -20,20 +20,19 @@ Configure `.env` com `SUAP_TOKEN` e `SUAP_REFRESH_TOKEN` fornecidos para a integ
 
 ## Variáveis de ambiente
 
-Lidas do ambiente (e do arquivo `.env`, quando existir). As configurações gerais ficam em `app/config.py`; `CHAVE_ACESSO_CATRACA` é disponibilizada pela configuração da aplicação e validada pelo serviço de catracas. Consulte `.env.example` para os exemplos de configuração.
+Lidas do ambiente (e do arquivo `.env`, quando existir) em `app/config.py`. Consulte `.env.example` para os exemplos de configuração.
 
 | Variável | Obrigatória? | Padrão | Descrição |
 |---|---|---|---|
 | `DATABASE_URL` | Sim (em produção) | `postgresql://ifpass:ifpass@localhost:5432/ifpass` | URL de conexão do PostgreSQL. Com o `docker-compose.yml` padrão, a porta é `5433`. |
 | `ADMIN_INICIAL` | Sim, para ter o primeiro administrador | vazio | Matrícula (7 ou 12 dígitos) cadastrada como administradora na inicialização. Sem ela, ninguém consegue cadastrar catracas. |
-| `CHAVE_ACESSO_CATRACA` | Sim, para `/v1/acessos/validar` | vazio | Chave secreta compartilhada, enviada no cabeçalho `X-Chave-Acesso-Catraca`. Se não estiver configurada ou estiver vazia, a validação da chave falha. |
+| `CHAVE_ACESSO_CATRACA` | Sim em produção | vazio | Chave secreta compartilhada, enviada no cabeçalho `X-Chave-Acesso-Catraca`. Vazia = `/v1/acessos/validar` não exige chave (aceitável só em desenvolvimento/demonstração). |
 | `SUAP_TOKEN` | Sim, para `/v1/acessos/validar` | vazio | Access token (JWT) do token de serviço. Segredo. |
 | `SUAP_REFRESH_TOKEN` | Recomendada | vazio | Refresh token usado para renovar o `SUAP_TOKEN`. Segredo. |
 | `SUAP_REFRESH_URL` | Não | `${SUAP_BASE_URL}/jwt/refresh_token/` | Endpoint de renovação, se for diferente do padrão. |
 | `SUAP_TOKEN_MARGEM_SEGUNDOS` | Não | `30` | Antecedência, em segundos, para renovar o token antes do `exp`. |
 | `SUAP_BASE_URL` | Não | `https://suap.ifpb.edu.br/api` | URL base da API do SUAP. |
 | `SUAP_TIMEOUT_SEGUNDOS` | Não | `5` | Tempo máximo de cada chamada ao SUAP. |
-| `SUAP_MODO` | Não | `simulado` | Declarada em `app/config.py`, mas **não é usada** pelo código atual. |
 | `FLASK_DEBUG` | Não | `0` | `1` ativa o modo de depuração. Mantenha `0` fora do desenvolvimento. |
 | `LOGIN_LIMITE_IP` | Não | `20` | Tentativas por IP na janela. |
 | `LOGIN_LIMITE_MATRICULA` | Não | `5` | Tentativas por matrícula na janela. |
@@ -97,6 +96,8 @@ Fluxo para a demonstração:
    # {"autorizado":true}
    ```
 
+   Sem `CHAVE_ACESSO_CATRACA` configurada, o cabeçalho é dispensado.
+
 5. **Consulte o histórico** (matrícula e senha do SUAP):
 
    ```bash
@@ -112,7 +113,7 @@ A coleção [IFPASS API — v1](docs/ifpass-api.postman_collection.json) contém
 1. No Postman, selecione **Import** e importe `docs/ifpass-api.postman_collection.json` (formato Collection v2.1).
 2. Crie e selecione um ambiente local. Configure `base_url` (padrão da coleção: `http://127.0.0.1:5000`), `matricula`, `senha` e `chave_acesso_catraca`. Mantenha matrícula, senha e chave apenas nos valores locais; não compartilhe nem exporte um ambiente com segredos.
 3. Execute **Status > Verificar disponibilidade** e depois **Autenticação > Login**. Use credenciais de administrador nas rotas administrativas.
-4. Em **Catracas > Cadastrar catraca**, ajuste `nome_catraca` e `campus`. Copie o `catraca.id` retornado para `catraca_id`. Em **Acessos > Validar acesso**, a chave será enviada no cabeçalho `X-Chave-Acesso-Catraca`, sem senha pessoal.
+4. Em **Catracas > Cadastrar catraca**, ajuste `nome_catraca` e `campus`. Copie o `catraca.id` retornado para `catraca_id`. Em **Acessos > Validar acesso**, a chave será enviada no cabeçalho `X-Chave-Acesso-Catraca`, sem senha pessoal (deixe `chave_acesso_catraca` vazia se o servidor não tiver a chave configurada).
 5. Em **Histórico**, use `pagina` e `por_pagina` e, se necessário, habilite os filtros `data_inicial`, `data_final` e `resultado` na aba Params. Para consultar terceiros ou revogar um administrador, preencha `matricula_alvo`; para cadastrar um administrador, preencha `nova_matricula`.
 
 As variáveis de credenciais, chave e matrículas são exportadas vazias. O login não gera um token para as demais requisições: as rotas de histórico e administração recebem matrícula e senha no JSON, e a validação usa a chave da catraca. Os testes do Postman verificam os cenários de sucesso (HTTP 200 ou 201 e respostas JSON). Execute as operações individualmente em ambiente de teste: cadastros, revogações e validações alteram dados, e chamadas autenticadas estão sujeitas aos limites de tentativas da API.
@@ -123,7 +124,7 @@ As variáveis de credenciais, chave e matrículas são exportadas vazias. O logi
 |---|---|---|
 | GET | `/v1/status` | Health check |
 | POST | `/v1/auth/login` | Login de aluno ou servidor, com dados básicos do usuário |
-| POST | `/v1/acessos/validar` | Validação sem senha pessoal, com chave de acesso obrigatória no cabeçalho |
+| POST | `/v1/acessos/validar` | Validação sem senha pessoal; exige a chave de acesso no cabeçalho quando configurada |
 | POST | `/v1/acessos/historico` | Histórico de acessos (próprio ou, para administradores, de outra matrícula) |
 | POST | `/v1/administradores` | Cadastra um administrador (somente administradores) |
 | DELETE | `/v1/administradores/<matricula_alvo>` | Revoga um administrador (somente administradores) |
@@ -159,7 +160,7 @@ Resposta `200`:
 {"usuario":{"matricula":"<MATRICULA>","nome":"Nome do Aluno","tipo":"aluno"}}
 ```
 
-Erros: `400 credenciais_invalidas` / `corpo_invalido`, `401 credenciais_invalidas`, `403 acesso_negado`, `404 usuario_nao_encontrado`, `429 limite_tentativas` / `limite_requisicoes`, `502`, `503`.
+Erros: `400 credenciais_invalidas` / `corpo_invalido`, `401 credenciais_invalidas`, `403 acesso_negado`, `404 usuario_nao_encontrado`, `429 limite_tentativas` / `limite_requisicoes`, `500 erro_interno`, `502`, `503`.
 
 O login não persiste senha, access token, refresh token ou perfil no banco. Use HTTPS. A senha é usada somente na chamada de autenticação ao SUAP.
 
@@ -167,17 +168,28 @@ O login também limita tentativas por IP e por matrícula (`LOGIN_LIMITE_IP`, `L
 
 ### Fluxo da catraca — `POST /v1/acessos/validar`
 
-A catraca **não envia nem solicita senha pessoal do SUAP**. O controlador envia a matrícula e o `catraca_id` no corpo JSON e a chave de acesso no cabeçalho HTTP obrigatório `X-Chave-Acesso-Catraca`. A API obtém o token de serviço configurado no servidor, consulta aluno ou servidor no SUAP e verifica vínculo/situação ativa. **Não há filtro pelo Campus Guarabira**: a autorização considera a situação do vínculo retornada pelo SUAP, independentemente do campus.
+A catraca **não envia nem solicita senha pessoal do SUAP**. O controlador envia a matrícula e o `catraca_id` no corpo JSON e a chave de acesso no cabeçalho HTTP `X-Chave-Acesso-Catraca`, **obrigatório quando `CHAVE_ACESSO_CATRACA` estiver configurada no servidor**. A API obtém o token de serviço configurado no servidor, consulta aluno ou servidor no SUAP e verifica vínculo/situação ativa. **Não há filtro pelo Campus Guarabira**: a autorização considera a situação do vínculo retornada pelo SUAP, independentemente do campus.
 
-O `catraca_id` é o **id numérico** devolvido no cadastro da catraca (`POST /v1/administradores/catracas`), enviado como texto de dígitos (`"1"`). Catraca não cadastrada (ou id que não seja numérico) resulta em `403 catraca_nao_cadastrada`. A rota exige a autenticação da catraca pela chave de acesso, mas não exige senha pessoal do usuário. A chave ausente retorna `401`; uma chave presente, mas incorreta, retorna `403`. A rota também aplica limites independentes por IP e matrícula; ao excedê-los, retorna `429` com `Retry-After`. Os padrões são 1.200 requisições por IP e 120 por matrícula a cada 60 segundos.
+O `catraca_id` é o **id numérico** devolvido no cadastro da catraca (`POST /v1/administradores/catracas`), enviado como texto de dígitos (`"1"`). Catraca não cadastrada (ou id que não seja numérico) resulta em `403 catraca_nao_cadastrada`. A rota não exige senha pessoal do usuário.
+
+**Ordem das verificações:**
+
+1. chave da catraca (somente se configurada): ausente ou só espaços → `401`; incorreta → `403`;
+2. limite de requisições da catraca, por IP e por matrícula → `429` com `Retry-After` e `Cache-Control: no-store`;
+3. corpo, matrícula e `catraca_id` → `400`;
+4. catraca cadastrada no banco → `403`;
+5. consulta ao SUAP;
+6. registro no histórico.
+
+Requisições recusadas pela chave não consomem o limite, não consultam banco nem SUAP e não entram no histórico. As bloqueadas pelo limite também não entram no histórico. Os padrões são 1.200 requisições por IP e 120 por matrícula a cada 60 segundos. Um JSON inválido (com a chave correta) conta no limite do IP.
 
 **Chave de acesso:** configure no `.env` do servidor, por exemplo:
 
 ```dotenv
-CHAVE_ACESSO_CATRACA=sua-chave-secreta
+CHAVE_ACESSO_CATRACA=<chave-da-catraca>
 ```
 
-O valor enviado no cabeçalho deve ser exatamente igual ao configurado no ambiente. A comparação é realizada com `hmac.compare_digest()`. A chave é validada antes de consultas ao banco de dados, ao SUAP e de qualquer registro no histórico. Não envie a chave no corpo JSON. Utilize uma chave longa e aleatória em produção, mantenha-a fora de repositórios e logs e use HTTPS.
+O valor enviado no cabeçalho deve ser exatamente igual ao configurado no ambiente (comparação com `hmac.compare_digest()`). Não envie a chave no corpo JSON. Em produção, use uma chave longa e aleatória (por exemplo, `python -c "import secrets; print(secrets.token_urlsafe(32))"`), mantenha-a fora de repositórios e logs e use HTTPS. **Sem a variável, a rota fica sem autenticação de catraca**: qualquer pessoa que alcance a API pode consultá-la. Isso só é aceitável em desenvolvimento ou demonstração.
 
 ```bash
 curl -X POST http://127.0.0.1:5000/v1/acessos/validar \
@@ -192,16 +204,16 @@ Resposta `200`:
 {"autorizado":true}
 ```
 
-`autorizado` é `false` quando o vínculo não está ativo. Somente requisições com chave de acesso válida são encaminhadas à validação e ao registro no histórico, sejam liberadas, negadas ou retornem erro tratado. Requisições com chave ausente ou inválida são rejeitadas antes desse fluxo.
+`autorizado` é `false` quando o vínculo não está ativo. As requisições que passam pela chave e pelo limite são registradas no histórico, sejam liberadas, negadas ou retornem erro tratado.
 
 Erros:
 
 - `400 matricula_invalida` ou `catraca_ausente` (matrícula fora do padrão, ou `catraca_id` ausente/não textual);
 - `401 chave_acesso_catraca_ausente` (cabeçalho ausente, vazio ou composto apenas por espaços);
-- `403 chave_acesso_catraca_invalida` (chave diferente da configurada ou chave do servidor não configurada);
+- `403 chave_acesso_catraca_invalida` (chave diferente da configurada);
 - `403 catraca_nao_cadastrada` (ou `403` repassado do SUAP);
 - `401` se o SUAP recusar o token de serviço;
-- `429 limite_requisicoes` se o SUAP limitar as consultas;
+- `429 limite_tentativas` (limite local) ou `limite_requisicoes` (SUAP);
 - `502` para resposta inesperada do SUAP;
 - `503 token_servico_expirado`, `timeout`, `erro_conexao` ou SUAP indisponível.
 
@@ -224,6 +236,13 @@ Um erro `503` nunca deve ser interpretado como acesso negado. O cliente deve apr
 Consulta o histórico de acessos paginado, do mais recente ao mais antigo. A pessoa autentica com a própria matrícula e senha do SUAP e vê o **próprio** histórico. Um administrador pode enviar `matricula_alvo` para ver o histórico de outra matrícula. Os nomes são consultados no SUAP a cada requisição e não são gravados.
 
 Parâmetros de query: `pagina` (padrão `1`, mínimo `1`) e `por_pagina` (padrão `20`, de `1` a `100`).
+
+Filtros opcionais, na query ou no corpo JSON (a query tem prioridade):
+
+- `data_inicial` e `data_final`: `YYYY-MM-DD` ou ISO 8601. Uma data sem hora cobre o dia inteiro.
+- `resultado`: `liberado` ou `negado`.
+
+Data inválida, `data_inicial` maior que `data_final` ou `resultado` desconhecido retornam `400 filtro_invalido`.
 
 ```bash
 curl -X POST "http://127.0.0.1:5000/v1/acessos/historico?pagina=1&por_pagina=20" \
@@ -252,7 +271,7 @@ Resposta `200`:
 }
 ```
 
-`resultado` é `Liberado` ou `Negado`. Erros: `400` (`corpo_invalido`, `credenciais_invalidas`, `matricula_invalida` para `matricula_alvo`, `paginacao_invalida`), `401 credenciais_invalidas`, `403` (`acesso_negado` se `matricula_alvo` for usada por quem não é administrador, `vinculo_inativo`), `429`, `502`, `503`.
+`resultado` é `Liberado` ou `Negado`. Erros: `400` (`corpo_invalido`, `credenciais_invalidas`, `matricula_invalida` para `matricula_alvo`, `paginacao_invalida`, `filtro_invalido`), `401 credenciais_invalidas`, `403` (`acesso_negado` se `matricula_alvo` for usada por quem não é administrador, `vinculo_inativo`), `429`, `502`, `503`.
 
 ### Administradores — `POST /v1/administradores` e `DELETE /v1/administradores/<matricula_alvo>`
 
@@ -312,12 +331,13 @@ Os erros seguem o formato `{"erro":"codigo","mensagem":"descrição"}`. Erros or
 
 | HTTP | Códigos comuns | Significado |
 |---|---|---|
-| 400 | `corpo_invalido`, `matricula_invalida`, `catraca_ausente`, `credenciais_invalidas`, `dados_invalidos`, `paginacao_invalida` | Dados enviados inválidos |
+| 400 | `corpo_invalido`, `matricula_invalida`, `catraca_ausente`, `credenciais_invalidas`, `dados_invalidos`, `paginacao_invalida`, `filtro_invalido` | Dados enviados inválidos |
 | 401 | `credenciais_invalidas`, `chave_acesso_catraca_ausente` | Matrícula/senha recusadas ou chave da catraca ausente |
 | 403 | `catraca_nao_cadastrada`, `chave_acesso_catraca_invalida`, `acesso_negado`, `vinculo_inativo`, `auto_revogacao_proibida` | Chave inválida, catraca não cadastrada, operação proibida ou sem permissão de administrador |
 | 404 | `usuario_nao_encontrado`, `administrador_nao_encontrado` | Cadastro não localizado |
 | 409 | `administrador_existente` | A matrícula já é administradora |
 | 429 | `limite_tentativas`, `limite_requisicoes` | Limite local por IP/matrícula ou limite de requisições do SUAP; respeite `Retry-After` quando enviado |
+| 500 | `erro_interno` (login) ou `{"erro":"erro interno"}` (demais rotas) | Falha inesperada na API; detalhes não são expostos |
 | 502 | `resposta_invalida`, `recurso_nao_encontrado`, `erro_suap`, `falha_suap` | Resposta inesperada/incompatível do SUAP |
 | 503 | `token_servico_expirado`, `timeout`, `erro_conexao`, `suap_indisponivel`, `falha_suap` | Token de serviço não pôde ser renovado ou SUAP indisponível |
 
@@ -336,11 +356,11 @@ Quando o access token estiver vencido ou próximo de vencer, a API faz `POST` ao
 
 ## Histórico
 
-As tentativas da catraca autenticadas pela chave de acesso são registradas no Postgres com matrícula, catraca, campus, tipo de usuário, horário, resultado (`Liberado`/`Negado`) e código de erro. Senhas, tokens e a chave de acesso da catraca não são gravados no histórico. A consulta é feita por `POST /v1/acessos/historico`.
+As tentativas da catraca que passam pela chave (quando exigida) e pelo limite são registradas no Postgres com matrícula, catraca, campus, tipo de usuário, horário, resultado (`Liberado`/`Negado`) e código de erro. Senhas, tokens e a chave de acesso da catraca não são gravados no histórico. A consulta é feita por `POST /v1/acessos/historico`. Se a gravação falhar, a validação responde normalmente e a API registra um log de erro sem dados pessoais.
 
 ## Publicar no Render
 
-O `render.yaml` configura o serviço web e declara como segredos a preencher no painel: `DATABASE_URL`, `ADMIN_INICIAL`, `SUAP_TOKEN`, `SUAP_REFRESH_TOKEN` e `SUAP_REFRESH_URL`. O banco **não** é criado pelo blueprint. Configure também `CHAVE_ACESSO_CATRACA` como segredo no ambiente do serviço web.
+O `render.yaml` configura o serviço web e declara como segredos a preencher no painel: `DATABASE_URL`, `ADMIN_INICIAL`, `SUAP_TOKEN`, `SUAP_REFRESH_TOKEN`, `SUAP_REFRESH_URL` e `CHAVE_ACESSO_CATRACA`. O banco **não** é criado pelo blueprint.
 
 1. No painel do Render, crie um **PostgreSQL** (**New > PostgreSQL**) e copie a **Internal Database URL**.
 2. Crie/atualize o Blueprint conectado ao repositório e à branch desejada.
@@ -354,6 +374,37 @@ O `render.yaml` configura o serviço web e declara como segredos a preencher no 
 5. Teste `GET https://<servico>.onrender.com/v1/status` (deve retornar `{"status":"ok"}`) e depois siga os "Primeiros passos como administrador" apontando para a URL do serviço.
 
 **A publicação e o teste com o aplicativo dependem da validação prévia da equipe responsável pela catraca.** Não considerar o fluxo liberado para produção antes dessa aprovação.
+
+## Para a próxima turma
+
+**Pronto:** as rotas listadas em "Endpoints", PostgreSQL com Docker, publicação no Render, coleção Postman, chave e limite de requisições da catraca e filtros do histórico.
+
+**Falta:**
+
+- CRUD incompleto: catraca só tem cadastro; administrador só cadastra e revoga (sem listagem); o histórico só recebe registros.
+- Regras para prestadores e terceirizados: dependem de decisão do campus e de liberação do SUAP/DGTI.
+
+**Dependências externas (DGTI):**
+
+- Token de serviço do SUAP que não expire. Hoje o access dura cerca de 1 h e o refresh cerca de 24 h, e precisam ser renovados.
+- Liberação do IP do servidor. O login pelo SUAP pode ser bloqueado em algumas redes (por exemplo, a do IFPB); teste também de outra rede.
+
+**Hospedagem (Render, plano gratuito):**
+
+- O serviço dorme após cerca de 15 minutos sem uso; a primeira requisição depois disso demora.
+- O Postgres gratuito expira cerca de 30 dias após a criação (confira a data no painel). Antes disso, faça backup e migre para um banco persistente/pago, ou recrie o banco e repovoe (o primeiro administrador volta por `ADMIN_INICIAL`; as catracas precisam ser recadastradas, e o `catraca_id` pode mudar).
+
+**Combinar com a equipe da catraca/app:** envio do cabeçalho `X-Chave-Acesso-Catraca` e `catraca_id` como texto de dígitos (`"1"`, não `1`).
+
+**Limites e IP (risco em aberto):** os limites por IP usam `request.remote_addr`, sem ler `X-Forwarded-For`. Atrás do proxy do Render, esse endereço provavelmente é o do proxy, e vários clientes dividem o mesmo contador (no login, 20 tentativas por janela para todos). Um `ProxyFix` não foi adicionado porque o número de proxies na frente do serviço não foi confirmado: um valor baixo não resolve e um valor alto permite forjar o IP. Para resolver, registre temporariamente o `X-Forwarded-For` de uma requisição no serviço publicado, conte os saltos confiáveis e só então ligue o `ProxyFix` com esse número. Enquanto isso, se houver bloqueios indevidos, aumente `LOGIN_LIMITE_IP` no painel.
+
+**Rodar do zero:**
+
+1. Instale Python 3.10+ e Docker e clone o repositório.
+2. Siga "Executar localmente".
+3. Ajuste o `.env` conforme "Variáveis de ambiente" e "Banco de dados com Docker".
+4. Siga "Primeiros passos como administrador".
+5. Para publicar, siga "Publicar no Render".
 
 ## Estrutura do projeto
 

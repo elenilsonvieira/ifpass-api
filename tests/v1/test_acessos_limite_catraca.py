@@ -1,21 +1,16 @@
 """Testes do rate limit independente da rota da catraca."""
-from app import create_app
-from app.config import Config
+import pytest
+
+from app.services import suap
 
 URL = "/v1/acessos/validar"
-CHAVE = "chave-teste-catraca"
 
 
-class ConfigTeste(Config):
-    TESTING = True
-
-
-def criar_cliente(monkeypatch):
-    monkeypatch.setenv("CHAVE_ACESSO_CATRACA", CHAVE)
-    monkeypatch.setattr(Config, "CHAVE_ACESSO_CATRACA", CHAVE)
-    cliente = create_app(ConfigTeste).test_client()
-    cliente.environ_base["HTTP_X_CHAVE_ACESSO_CATRACA"] = CHAVE
-    return cliente
+@pytest.fixture(autouse=True)
+def suap_falso(monkeypatch):
+    """Nenhum teste deste módulo acessa o SUAP."""
+    monkeypatch.setattr(suap, "obter_token_servico", lambda config: "token-falso")
+    monkeypatch.setattr(suap, "buscar_aluno", lambda *a, **k: None)
 
 
 def requisitar(cliente, matricula="202312345601", ip="192.0.2.10"):
@@ -23,12 +18,11 @@ def requisitar(cliente, matricula="202312345601", ip="192.0.2.10"):
         URL,
         json={"matricula": matricula, "catraca_id": "1"},
         environ_overrides={"REMOTE_ADDR": ip},
-        headers={"X-Chave-Acesso-Catraca": "chave-invalida"},
     )
 
 
-def test_limite_por_matricula_independente_do_ip(monkeypatch):
-    cliente = criar_cliente(monkeypatch)
+def test_limite_por_matricula_independente_do_ip(client):
+    cliente = client
     limiter = cliente.application.extensions["catraca_limiter"]
     limiter.limite_ip = 100
     limiter.limite_matricula = 2
@@ -45,8 +39,8 @@ def test_limite_por_matricula_independente_do_ip(monkeypatch):
     assert resposta.headers["Cache-Control"] == "no-store"
 
 
-def test_limite_por_ip_independente_da_matricula(monkeypatch):
-    cliente = criar_cliente(monkeypatch)
+def test_limite_por_ip_independente_da_matricula(client):
+    cliente = client
     limiter = cliente.application.extensions["catraca_limiter"]
     limiter.limite_ip = 2
     limiter.limite_matricula = 100
@@ -60,15 +54,15 @@ def test_limite_por_ip_independente_da_matricula(monkeypatch):
     assert resposta.json["erro"] == "limite_tentativas"
 
 
-def test_limite_da_catraca_nao_compartilha_contador_com_login(monkeypatch):
-    cliente = criar_cliente(monkeypatch)
+def test_limite_da_catraca_nao_compartilha_contador_com_login(client):
+    cliente = client
     assert "catraca_limiter" in cliente.application.extensions
     assert "login_limiter" in cliente.application.extensions
     assert cliente.application.extensions["catraca_limiter"] is not cliente.application.extensions["login_limiter"]
 
 
-def test_chave_ausente_retorna_401(monkeypatch):
-    cliente = criar_cliente(monkeypatch)
+def test_chave_ausente_retorna_401(client):
+    cliente = client
     cliente.environ_base.pop("HTTP_X_CHAVE_ACESSO_CATRACA", None)
 
     resposta = cliente.post(
@@ -80,8 +74,8 @@ def test_chave_ausente_retorna_401(monkeypatch):
     assert resposta.json["erro"] == "chave_acesso_catraca_ausente"
 
 
-def test_chave_invalida_retorna_403(monkeypatch):
-    cliente = criar_cliente(monkeypatch)
+def test_chave_invalida_retorna_403(client):
+    cliente = client
     resposta = cliente.post(
         URL,
         json={"matricula": "202312345601", "catraca_id": "1"},

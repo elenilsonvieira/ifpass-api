@@ -9,6 +9,9 @@ from app.config import Config
 from app.db import get_db_connection, init_db
 
 
+# Chave fictícia configurada em todos os testes.
+CHAVE_TESTE = "chave-teste-catraca"
+
 # Catraca cadastrada antes de cada teste (a catraca agora é um id numérico no banco).
 CATRACA_TESTE = {"id": 1, "nome": "Portaria Guarabira", "campus": "Guarabira"}
 
@@ -62,8 +65,8 @@ def preparar_banco_teste():
 @pytest.fixture(autouse=True)
 def limpar_tabelas_teste(preparar_banco_teste, monkeypatch):
     """Garante banco limpo a cada teste, sem tocar no banco principal."""
-    monkeypatch.setenv("CHAVE_ACESSO_CATRACA", "chave-teste-catraca")
-    monkeypatch.setattr(Config, "CHAVE_ACESSO_CATRACA", "chave-teste-catraca")
+    monkeypatch.setenv("CHAVE_ACESSO_CATRACA", CHAVE_TESTE)
+    monkeypatch.setattr(Config, "CHAVE_ACESSO_CATRACA", CHAVE_TESTE)
     monkeypatch.setenv("DATABASE_URL", preparar_banco_teste)
     monkeypatch.setattr(Config, "DATABASE_URL", preparar_banco_teste)
     monkeypatch.setenv("ADMIN_INICIAL", "1000001")
@@ -94,11 +97,18 @@ def catraca_teste():
 
 
 @pytest.fixture
-def client():
-    app = create_app()
-    
-    app.config.update(TESTING=True)
+def criar_cliente():
+    """Fábrica de clientes que já enviam o cabeçalho com a chave da catraca."""
+    def criar(config=Config):
+        cliente = create_app(config).test_client()
+        cliente.environ_base["HTTP_X_CHAVE_ACESSO_CATRACA"] = CHAVE_TESTE
+        return cliente
 
-    with app.test_client() as cliente:
-        cliente.environ_base["HTTP_X_CHAVE_ACESSO_CATRACA"] = "chave-teste-catraca"
+    return criar
+
+
+@pytest.fixture
+def client(criar_cliente):
+    with criar_cliente() as cliente:
+        cliente.application.config.update(TESTING=True)
         yield cliente
