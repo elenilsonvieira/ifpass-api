@@ -1,5 +1,9 @@
-from app.db import get_db_connection
+import logging
 from datetime import datetime
+
+from app.db import get_db_connection
+
+logger = logging.getLogger(__name__)
 
 
 def registrar_tentativa_acesso(
@@ -37,10 +41,12 @@ def registrar_tentativa_acesso(
             ))
         conn.commit()
         return True
-    except Exception:
+    except Exception as erro:
+        # Só a classe da exceção: a mensagem do psycopg2 pode conter os valores.
+        # O log vem antes do rollback para não se perder se ele também falhar.
+        logger.error("Erro ao salvar histórico de acesso (%s).", type(erro).__name__)
         if conn is not None:
             conn.rollback()
-        print("Erro ao salvar histórico de acesso.")
         return False
     finally:
         if conn is not None:

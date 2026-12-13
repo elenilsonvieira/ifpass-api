@@ -36,11 +36,12 @@ No `.env`, mantenha `FLASK_DEBUG=0`. Configure `SUAP_TOKEN` com o access de uma 
 
 ```dotenv
 SUAP_BASE_URL=https://suap.ifpb.edu.br/api
-SUAP_MODO=real
 FLASK_DEBUG=0
 SUAP_TOKEN=<access obtido no SUAP>
 DATABASE_URL=postgresql://ifpass:ifpass@localhost:5433/ifpass
 ADMIN_INICIAL=<MATRICULA_ADMINISTRADORA>
+# Opcional no desenvolvimento; vazia = /validar sem chave.
+CHAVE_ACESSO_CATRACA=<chave-da-catraca>
 LOGIN_LIMITE_IP=20
 LOGIN_LIMITE_MATRICULA=5
 LOGIN_JANELA_SEGUNDOS=900
@@ -65,7 +66,7 @@ Crie uma requisição **POST** `http://127.0.0.1:5000/v1/auth/login`, em **Body 
 }
 ```
 
-O login faz autenticação real no SUAP, inclusive com a configuração `SUAP_MODO=simulado` (o código atual não simula essa rota). Em caso de sucesso, o retorno da IFPASS contém apenas os dados do usuário, por exemplo:
+O login faz autenticação real no SUAP (não há modo simulado). Em caso de sucesso, o retorno da IFPASS contém apenas os dados do usuário, por exemplo:
 
 ```json
 {
@@ -117,7 +118,7 @@ A resposta `201` traz o `id` numérico da catraca; guarde-o:
 {"catraca": {"id": 1, "nome": "Portaria Guarabira", "campus": "Guarabira"}}
 ```
 
-Depois envie **POST** `http://127.0.0.1:5000/v1/acessos/validar`, usando esse id (como texto) em `catraca_id`:
+Depois envie **POST** `http://127.0.0.1:5000/v1/acessos/validar`, usando esse id (como texto) em `catraca_id`. Se `CHAVE_ACESSO_CATRACA` estiver configurada, envie também o cabeçalho `X-Chave-Acesso-Catraca: <chave-da-catraca>`:
 
 ```json
 {
@@ -128,7 +129,7 @@ Depois envie **POST** `http://127.0.0.1:5000/v1/acessos/validar`, usando esse id
 
 Uma catraca não cadastrada retorna `403 catraca_nao_cadastrada`.
 
-A API usa `SUAP_TOKEN` no servidor; não envie senha nem token na requisição da catraca. O retorno esperado de uma consulta bem-sucedida é `{"autorizado": true}` ou `{"autorizado": false}`, conforme o vínculo. Em caso de token de serviço ausente/expirado, retorna 503; gere um novo access e atualize `.env`, reiniciando a API.
+A API usa `SUAP_TOKEN` no servidor; não envie senha nem token do SUAP na requisição da catraca. O retorno esperado de uma consulta bem-sucedida é `{"autorizado": true}` ou `{"autorizado": false}`, conforme o vínculo. Em caso de token de serviço ausente/expirado, retorna 503; gere um novo access e atualize `.env`, reiniciando a API.
 
 ## Observações de implantação
 

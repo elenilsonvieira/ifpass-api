@@ -57,6 +57,28 @@ def _ler_chave_acesso_catraca() -> str | None:
 
     return None
 
+def _verificar_chave_catraca():
+    """Devolve a resposta de recusa da chave, ou None se a requisição pode seguir."""
+    if not catraca_service.is_chave_acesso_catraca_exigida(current_app.config):
+        return None
+
+    chave = _ler_chave_acesso_catraca()
+
+    if chave is None:
+        return jsonify({
+            "erro": "chave_acesso_catraca_ausente",
+            "mensagem": "A chave de acesso da catraca deve ser informada."
+        }), 401
+
+    if not catraca_service.is_chave_acesso_catraca_valida(chave, current_app.config):
+        return jsonify({
+            "erro": "chave_acesso_catraca_invalida",
+            "mensagem": "A chave de acesso da catraca é inválida."
+        }), 403
+
+    return None
+
+
 def _decidir_acesso():
     """Decide o resultado final e devolve (corpo, status)."""
 
@@ -73,8 +95,6 @@ def _decidir_acesso():
             "erro": "catraca_ausente",
             "mensagem": "O identificador da catraca deve ser informado."
         }, 400
-        
-    chave_acesso_catraca = _ler_chave_acesso_catraca()
 
     #verifica se catraca existe no banco de dados
     if not catraca_service.is_catraca_cadastrada(catraca_id):
@@ -132,30 +152,18 @@ def _decidir_acesso():
 
 @v1_bp.post("/acessos/validar")
 def validar_acesso():
-    # O limite é aplicado antes da chave para também proteger a rota contra
-    # tentativas sem chave ou com chave inválida.
+    # A chave (quando configurada) vem antes do limite: quem não a tem recebe
+    # 401/403 sem consumir os contadores, para não travar a catraca legítima.
+    recusa = _verificar_chave_catraca()
+    if recusa is not None:
+        return recusa
+
     bloqueio = verificar_limite_catraca_do_corpo(
         request.remote_addr or "desconhecido",
         request.get_json(silent=True),
     )
     if bloqueio is not None:
         return bloqueio
-
-    chave_acesso_catraca = _ler_chave_acesso_catraca()
-
-    if chave_acesso_catraca is None:
-        return jsonify({
-            "erro": "chave_acesso_catraca_ausente",
-            "mensagem": "A chave de acesso da catraca deve ser informada."
-        }), 401
-
-    if not catraca_service.is_chave_acesso_catraca_valida(
-        chave_acesso_catraca
-    ):
-        return jsonify({
-            "erro": "chave_acesso_catraca_invalida",
-            "mensagem": "A chave de acesso da catraca é inválida."
-        }), 403
 
     corpo, codigo = _decidir_acesso()
     matricula = _ler_matricula()
