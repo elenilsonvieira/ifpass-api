@@ -2,9 +2,21 @@
 
 API Flask do projeto **Catraca IFPB**. O login de pessoas usa matrícula e senha do SUAP; a validação da catraca usa matrícula e identificador da catraca no corpo JSON e, quando `CHAVE_ACESSO_CATRACA` estiver configurada no servidor, a chave de acesso no cabeçalho `X-Chave-Acesso-Catraca`. A consulta ao SUAP é autenticada com um token de serviço mantido em memória. Catracas, administradores e histórico de acessos ficam no PostgreSQL.
 
+## Documentação
+
+| Arquivo | Responde |
+|---|---|
+| [docs/passagem-do-projeto.md](docs/passagem-do-projeto.md) | Por onde começar, quem chama o quê e como operar |
+| [docs/modelo-de-dados.md](docs/modelo-de-dados.md) | Quais são as tabelas e quem as usa |
+| [docs/token-servico-suap.md](docs/token-servico-suap.md) | Como obter, configurar e renovar o token de serviço |
+| [docs/decisoes-de-projeto.md](docs/decisoes-de-projeto.md) | Por que é assim, limitações e melhorias |
+| [docs/solucao-de-problemas.md](docs/solucao-de-problemas.md) | O que fazer quando algo falha |
+| [docs/openapi.yaml](docs/openapi.yaml) | Especificação da API |
+| [docs/ifpass-api.postman_collection.json](docs/ifpass-api.postman_collection.json) | Requisições prontas no Postman |
+
 ## Executar localmente
 
-Requer Python 3.10+ e Docker (para o Postgres local).
+Requer Python 3.10+ e Docker (para o Postgres local). A suíte foi validada com Python 3.14.7; outras versões não foram testadas.
 
 ```bash
 python -m venv .venv
@@ -377,6 +389,8 @@ O `render.yaml` configura o serviço web e declara como segredos a preencher no 
 
 ## Para a próxima turma
 
+Leia primeiro [docs/passagem-do-projeto.md](docs/passagem-do-projeto.md). Veja também o [modelo de dados](docs/modelo-de-dados.md), o [token de serviço](docs/token-servico-suap.md), as [decisões e limitações](docs/decisoes-de-projeto.md) e a [solução de problemas](docs/solucao-de-problemas.md).
+
 **Pronto:** as rotas listadas em "Endpoints", PostgreSQL com Docker, publicação no Render, coleção Postman, chave e limite de requisições da catraca e filtros do histórico.
 
 **Falta:**
@@ -421,7 +435,7 @@ app/
     catracas.py, auth.py, além de limite.py (limite de tentativas) e
     decoradores.py (exigir_administrador)
 tests/               espelha app/: v1/ (rotas) e services/ (regras); conftest.py na raiz
-docs/                documentação da API, coleção Postman e guia de token de teste
+docs/                passagem do projeto, documentação da API, coleção Postman e guia de token de teste
 run.py               inicia o servidor de desenvolvimento
 render.yaml          publicação no Render
 docker-compose.yml   PostgreSQL local
